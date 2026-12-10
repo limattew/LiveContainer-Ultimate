@@ -55,9 +55,46 @@ git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-refreshall-deeplink.p
 echo "==> Applying SideStore zh-Hans SwiftUI localization helper patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
-echo "==> Applying SideStore widget zh-Hans patch"
-git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-widget-zh-hans.patch"
-git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-widget-zh-hans.patch"
+echo "==> Applying SideStore widget zh-Hans replacements"
+python3 - "$TARGET_DIR" <<'PYEOF'
+import sys, os
+root = sys.argv[1]
+def sub(rel, pairs):
+    p = os.path.join(root, rel)
+    s = open(p, encoding='utf-8').read()
+    for a, b in pairs:
+        assert a in s, (rel, a)
+        s = s.replace(a, b)
+    open(p, 'w', encoding='utf-8').write(s)
+sub('AltWidget/Widgets/AppDetailWidget.swift', [
+ ('.configurationDisplayName("App Status")', '.configurationDisplayName("应用签名状态")'),
+ ('.description("View remaining days until your sideloaded apps expire. Tap the countdown timer to refresh them in the background.")', '.description("查看侧载应用的签名剩余天数。点按倒计时可在后台刷新续期。")'),
+ ('case ..<0: return Text("Expired")', 'case ..<0: return Text("已过期")'),
+ ('case 1: return Text("1 day")', 'case 1: return Text("1 天")'),
+ ('default: return Text("\\(daysRemaining) days")', 'default: return Text("\\(daysRemaining) 天")'),
+ ('Text("Expires in\\n")', 'Text("签名还剩\\n")'),
+ ('Text("Open SideStore")', 'Text("打开 SideStore")'),
+ ('Text("Launch app to update widget")', 'Text("打开应用以更新小组件")'),
+])
+sub('AltWidget/Widgets/ActiveAppsWidget.swift', [
+ ('.configurationDisplayName("Active Apps")', '.configurationDisplayName("已激活应用")'),
+ ('.description("View remaining days until your active apps expire. Tap the countdown timers to refresh them in the background.")', '.description("查看已激活应用的签名剩余天数。点按倒计时可在后台刷新续期。")'),
+ ('.description("Requires iOS 17 or later.")', '.description("需要 iOS 17 或更高版本。")'),
+ ('Text("Expired")', 'Text("已过期")'),
+ ('Text("Expires in \\(daysRemaining) ") + (daysRemaining == 1 ? Text("day") : Text("days"))', 'Text("还剩 \\(daysRemaining) 天")'),
+ ('Text("Open SideStore")', 'Text("打开 SideStore")'),
+ ('Text("Launch app to update widget")', 'Text("打开应用以更新小组件")'),
+])
+sub('AltWidget/Widgets/LockScreenWidget.swift', [
+ ('.configurationDisplayName("AltWidget (Text)")', '.configurationDisplayName("签名倒计时（文字）")'),
+ ('.configurationDisplayName("AltWidget (Icon)")', '.configurationDisplayName("签名倒计时（图标）")'),
+ ('.description("View remaining days until SideStore expires.")', '.description("查看 SideStore 签名的剩余天数。")'),
+ ('.description("Requires iOS 16 or later.")', '.description("需要 iOS 16 或更高版本。")'),
+ ('Text("DAYS")', 'Text("天")'),
+ ('Text("Expired")', 'Text("已过期")'),
+])
+print("widget zh replacements ok")
+PYEOF
 
 echo "==> Verifying applied diffs"
 git -C "$TARGET_DIR/Dependencies/SideSign" diff --stat

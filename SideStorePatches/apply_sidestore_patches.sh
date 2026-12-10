@@ -55,6 +55,9 @@ git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-refreshall-deeplink.p
 echo "==> Applying SideStore zh-Hans SwiftUI localization helper patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
+echo "==> Applying SideStore widget zh-Hans patch"
+git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-widget-zh-hans.patch"
+git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-widget-zh-hans.patch"
 
 echo "==> Verifying applied diffs"
 git -C "$TARGET_DIR/Dependencies/SideSign" diff --stat

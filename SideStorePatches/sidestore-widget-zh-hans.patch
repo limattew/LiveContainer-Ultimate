@@ -1,0 +1,179 @@
+diff --git a/AltWidget/Widgets/ActiveAppsWidget.swift b/AltWidget/Widgets/ActiveAppsWidget.swift
+index ec5e49d..6a42527 100644
+--- a/AltWidget/Widgets/ActiveAppsWidget.swift
++++ b/AltWidget/Widgets/ActiveAppsWidget.swift
+@@ -52,8 +52,8 @@ struct ActiveAppsWidget: Widget
+                 ActiveAppsWidgetView(entry: entry, widgetKind: widgetKind)
+             }
+             .supportedFamilies([.systemMedium])
+-            .configurationDisplayName("Active Apps")
+-            .description("View remaining days until your active apps expire. Tap the countdown timers to refresh them in the background.")
++            .configurationDisplayName("已激活应用")
++            .description("查看已激活应用的签名剩余天数。点按倒计时可在后台刷新续期。")
+             
+             return widgetConfig
+         }
+@@ -63,8 +63,8 @@ struct ActiveAppsWidget: Widget
+                 UnsupportedWidgetView(requiredVersion: "iOS 17")
+             }
+             .supportedFamilies([.systemMedium])
+-            .configurationDisplayName("Active Apps")
+-            .description("Requires iOS 17 or later.")
++            .configurationDisplayName("已激活应用")
++            .description("需要 iOS 17 或更高版本。")
+         }
+     }
+ }
+@@ -157,11 +157,11 @@ private struct ActiveAppsWidgetView: View
+                                 
+                                 let text = if entry.date > app.expirationDate
+                                 {
+-                                    Text("Expired")
++                                    Text("已过期")
+                                 }
+                                 else
+                                 {
+-                                    Text("Expires in \(daysRemaining) ") + (daysRemaining == 1 ? Text("day") : Text("days"))
++                                    Text("还剩 \(daysRemaining) 天")
+                                 }
+                                 
+                                 text
+@@ -227,11 +227,11 @@ private struct ActiveAppsWidgetView: View
+     
+     private var placeholder: some View {
+         VStack(spacing: 4) {
+-            Text("Open SideStore")
++            Text("打开 SideStore")
+                 .font(.system(.body, design: .rounded))
+                 .fontWeight(.semibold)
+                 .foregroundColor(Color.white.opacity(0.8))
+-            Text("Launch app to update widget")
++            Text("打开应用以更新小组件")
+                 .font(.system(.caption, design: .rounded))
+                 .foregroundColor(Color.white.opacity(0.5))
+                 .multilineTextAlignment(.center)
+diff --git a/AltWidget/Widgets/AppDetailWidget.swift b/AltWidget/Widgets/AppDetailWidget.swift
+index 2f2ea94..56403de 100644
+--- a/AltWidget/Widgets/AppDetailWidget.swift
++++ b/AltWidget/Widgets/AppDetailWidget.swift
+@@ -32,8 +32,8 @@ struct AppDetailWidget: Widget
+                 AppDetailWidgetView(apps: entry.apps, date: entry.date, isPlaceholder: entry.isPlaceholder)
+             }
+             .supportedFamilies([.systemSmall])
+-            .configurationDisplayName("App Status")
+-            .description("View remaining days until your sideloaded apps expire. Tap the countdown timer to refresh them in the background.")
++            .configurationDisplayName("应用签名状态")
++            .description("查看侧载应用的签名剩余天数。点按倒计时可在后台刷新续期。")
+             .contentMarginsDisabled()
+         }
+         else
+@@ -47,8 +47,8 @@ struct AppDetailWidget.swift
+                 AppDetailWidgetView(apps: entry.apps, date: entry.date, isPlaceholder: entry.isPlaceholder)
+             }
+             .supportedFamilies([.systemSmall])
+-            .configurationDisplayName("App Status")
+-            .description("View remaining days until your sideloaded apps expire. Tap the countdown timer to refresh them in the background.")
++            .configurationDisplayName("应用签名状态")
++            .description("查看侧载应用的签名剩余天数。点按倒计时可在后台刷新续期。")
+         }
+     }
+ }
+@@ -88,14 +88,14 @@ private struct AppDetailWidgetView: View
+                                 let expirationText: Text = {
+                                     switch daysRemaining
+                                     {
+-                                    case ..<0: return Text("Expired")
+-                                    case 1: return Text("1 day")
+-                                    default: return Text("\(daysRemaining) days")
++                                    case ..<0: return Text("已过期")
++                                    case 1: return Text("1 天")
++                                    default: return Text("\(daysRemaining) 天")
+                                     }
+                                 }()
+                                 
+                                 (
+-                                    Text("Expires in\n")
++                                    Text("签名还剩\n")
+                                         .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                         .foregroundColor(Color.white.opacity(0.45)) +
+                                     
+@@ -133,11 +133,11 @@ private struct AppDetailWidgetView: View
+             else
+             {
+                 VStack(spacing: 4) {
+-                    Text("Open SideStore")
++                    Text("打开 SideStore")
+                     .font(.system(.subheadline, design: .rounded))
+                     .fontWeight(.semibold)
+                     .foregroundColor(Color.white.opacity(0.8))
+-                    Text("Launch app to update widget")
++                    Text("打开应用以更新小组件")
+                     .font(.system(.caption2, design: .rounded))
+                     .foregroundColor(Color.white.opacity(0.5))
+                     .multilineTextAlignment(.center)
+diff --git a/AltWidget/Widgets/LockScreenWidget.swift b/AltWidget/Widgets/LockScreenWidget.swift
+index 3bc56a6..2032a20 100644
+--- a/AltWidget/Widgets/LockScreenWidget.swift
++++ b/AltWidget/Widgets/LockScreenWidget.swift
+@@ -26,8 +26,8 @@ struct TextLockScreenWidget: Widget
+                 ComplicationView(apps: entry.apps, date: entry.date, isPlaceholder: entry.isPlaceholder, style: .text)
+             }
+             .supportedFamilies([.accessoryCircular])
+-            .configurationDisplayName("AltWidget (Text)")
+-            .description("View remaining days until SideStore expires.")
++            .configurationDisplayName("签名倒计时（文字）")
++            .description("查看 SideStore 签名的剩余天数。")
+         }
+         else
+         {
+@@ -35,8 +35,8 @@ struct TextLockScreenWidget: Widget
+                 UnsupportedWidgetView(requiredVersion: "iOS 16")
+             }
+             .supportedFamilies([.systemSmall])
+-            .configurationDisplayName("AltWidget (Text)")
+-            .description("Requires iOS 16 or later.")
++            .configurationDisplayName("签名倒计时（文字）")
++            .description("需要 iOS 16 或更高版本。")
+         }
+     }
+ }
+@@ -58,8 +58,8 @@ struct IconLockScreenWidget: Widget
+                 ComplicationView(apps: entry.apps, date: entry.date, isPlaceholder: entry.isPlaceholder, style: .icon)
+             }
+             .supportedFamilies([.systemSmall])
+-            .configurationDisplayName("AltWidget (Icon)")
+-            .description("View remaining days until SideStore expires.")
++            .configurationDisplayName("签名倒计时（图标）")
++            .description("查看 SideStore 签名的剩余天数。")
+         }
+         else
+         {
+@@ -67,8 +67,8 @@ struct IconLockScreenWidget: Widget
+                 UnsupportedWidgetView(requiredVersion: "iOS 16")
+             }
+             .supportedFamilies([.systemSmall])
+-            .configurationDisplayName("AltWidget (Icon)")
+-            .description("View remaining days until SideStore expires.")
++            .configurationDisplayName("签名倒计时（图标）")
++            .description("查看 SideStore 签名的剩余天数。")
+         }
+     }
+ }
+@@ -111,7 +111,7 @@ private struct ComplicationView: View
+                         Text("-")
+                             .font(.system(size: 20.0, weight: .bold, design: .rounded))
+                         
+-                        Text("DAYS")
++                        Text("天")
+                             .font(.caption)
+                     }
+                     .fixedSize()
+@@ -133,7 +133,7 @@ private struct ComplicationView: View
+             }
+             else if daysRemaining < 0
+             {
+-                Text("Expired")
++                Text("已过期")
+                     .font(.system(size: 10, weight: .bold))
+             }
+             else

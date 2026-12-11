@@ -96,6 +96,36 @@ sub('AltWidget/Widgets/LockScreenWidget.swift', [
 print("widget zh replacements ok")
 PYEOF
 
+echo "==> Applying SideStore zh3 missing-translation replacements"
+python3 - "$TARGET_DIR" <<'PYEOF'
+import sys, os
+root = sys.argv[1]
+def sub(rel, pairs):
+    p = os.path.join(root, rel)
+    s = open(p, encoding='utf-8').read()
+    for a, b in pairs:
+        assert a in s, (rel, a)
+        s = s.replace(a, b)
+    open(p, 'w', encoding='utf-8').write(s)
+sub('AltStore/App IDs/AppIDsViewController.swift', [
+    ('Each app and app extension installed with SideStore must register an App ID with Apple. Apple limits non-developer Apple IDs to 10 App IDs at a time.', '使用 SideStore 安装的每个 App 和扩展都需要在苹果处注册一个 App ID。非开发者账号同时最多只能有 10 个 App ID。'),
+    ("**App IDs can't be deleted**, but they do expire after one week. SideStore will automatically renew App IDs for all active apps once they've expired.", '**App ID 不能删除**，但一周后会过期。过期后，SideStore 会自动为所有活跃的 App 续期 App ID。'),
+    ('Each app and app extension installed with SideStore must register an App ID with Apple.', '使用 SideStore 安装的每个 App 和扩展都需要在苹果处注册一个 App ID。'),
+    ('App IDs for paid developer accounts never expire, and there is no limit to how many you can create.', '付费开发者账号的 App ID 永不过期，数量也没有上限。'),
+])
+sub('AltStore/Settings/SettingsViewController.swift', [
+    ('Opt in for beta testing to receive regular updates and early previews of upcoming releases.', '加入 Beta 测试即可定期收到更新，并抢先体验即将发布的版本。'),
+    ('Please note that these builds are experimental and may be unstable or break unexpectedly.', '请注意，这些构建是实验性的，可能不稳定或意外崩溃。'),
+])
+sub('SideStore/Views/Settings/Advanced/Anisette/AnisetteDataView.swift', [
+    ('This will restore the client headers to the default recommended values.', '这会把客户端标头恢复为默认推荐值。'),
+])
+sub('SideStore/Views/Settings/Advanced/UserCustomizations/ThemePickerView.swift', [
+    ('Text("v0.6.0 • Installed")', 'Text("v0.6.0 • 已安装")'),
+])
+print("zh3 replacements ok")
+PYEOF
+
 echo "==> Verifying applied diffs"
 git -C "$TARGET_DIR/Dependencies/SideSign" diff --stat
 git -C "$TARGET_DIR" diff --stat

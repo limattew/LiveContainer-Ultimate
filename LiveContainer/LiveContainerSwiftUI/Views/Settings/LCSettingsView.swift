@@ -468,7 +468,7 @@ struct LCSettingsView: View {
                                 Text("lc.settings.injectLCItself".loc)
                                 Text("LC 本体也加载全局模块里的 dylib，宿主插件（悬浮菜单、更新管理）靠它生效；坏插件可能导致 LC 打不开，删掉出事的 dylib 即可恢复。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Toggle(isOn: $ignoreJITOnLaunch) {
@@ -476,7 +476,7 @@ struct LCSettingsView: View {
                                 Text("启动 App 时忽略 JIT")
                                 Text("客体 App 启动时不启用 JIT；模拟器等需要 JIT 的 App 不要开。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Toggle(isOn: $keepSelectedWhenQuit) {
@@ -484,7 +484,7 @@ struct LCSettingsView: View {
                                 Text("退出时保留选中的 App")
                                 Text("退出 LC 后仍保留选中客体 App 的进程，后台常驻但更费电。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Toggle(isOn: $waitForDebugger) {
@@ -492,7 +492,7 @@ struct LCSettingsView: View {
                                 Text("等待调试器")
                                 Text("客体 App 启动时暂停，等调试器连接；开发调试用，平时关。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Toggle(isOn: $sharePrivateDataWithLiveProcess) {
@@ -500,7 +500,7 @@ struct LCSettingsView: View {
                                 Text("允许 LiveProcess 访问私有数据")
                                 Text("允许 LiveProcess 扩展访问私有 App 的数据；某些快捷指令或扩展功能需要时才开。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Toggle(isOn: $disableLiveProcessWatchdog) {
@@ -508,7 +508,7 @@ struct LCSettingsView: View {
                                 Text("禁用 LiveProcess 看门狗终止")
                                 Text("防止系统看门狗杀掉 LiveProcess；刷新总被中途杀掉时才开。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -518,7 +518,7 @@ struct LCSettingsView: View {
                                 Text("导出证书")
                                 Text("导出当前签名证书（p12）备份或迁移；证书文件敏感，不要外发。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -528,7 +528,7 @@ struct LCSettingsView: View {
                                 Text("导出 Dyld")
                                 Text("导出动态链接器文件，供开发者分析调试。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -538,7 +538,7 @@ struct LCSettingsView: View {
                                 Text("重置 SideStore")
                                 Text("清空内置 SideStore 数据并重置，需重新登录配对，非必要别点。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -548,7 +548,7 @@ struct LCSettingsView: View {
                                 Text("导出主程序包")
                                 Text("导出 LC 主程序 .app，供备份或重新打包。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -558,7 +558,7 @@ struct LCSettingsView: View {
                                 Text("重置符号偏移")
                                 Text("重置插件注入的符号偏移缓存；iOS 升级后插件失效时用。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         Button {
@@ -568,7 +568,7 @@ struct LCSettingsView: View {
                                 Text("显示 FLEX 浮层")
                                 Text("打开 FLEX 界面调试工具；未装 FLEX 时不可用。")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.gray)
                             }
                         }
                         .disabled(NSClassFromString("FLEXManager") == nil)

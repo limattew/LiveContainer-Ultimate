@@ -464,56 +464,116 @@ struct LCSettingsView: View {
                 if sharedModel.developerMode {
                     Section {
                         Toggle(isOn: $injectToLCItelf) {
-                            Text("lc.settings.injectLCItself".loc)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("lc.settings.injectLCItself".loc)
+                                Text("LC 本体也加载全局模块里的 dylib，宿主插件（悬浮菜单、更新管理）靠它生效；坏插件可能导致 LC 打不开，删掉出事的 dylib 即可恢复。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: $ignoreJITOnLaunch) {
-                            Text("Ignore JIT on Launching App")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("启动 App 时忽略 JIT")
+                                Text("客体 App 启动时不启用 JIT；模拟器等需要 JIT 的 App 不要开。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: $keepSelectedWhenQuit) {
-                            Text("Keep Selected App when Quit")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("退出时保留选中的 App")
+                                Text("退出 LC 后仍保留选中客体 App 的进程，后台常驻但更费电。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: $waitForDebugger) {
-                            Text("Wait For Debugger")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("等待调试器")
+                                Text("客体 App 启动时暂停，等调试器连接；开发调试用，平时关。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: $sharePrivateDataWithLiveProcess) {
-                            Text("Allow Private Data access from LiveProcess")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("允许 LiveProcess 访问私有数据")
+                                Text("允许 LiveProcess 扩展访问私有 App 的数据；某些快捷指令或扩展功能需要时才开。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Toggle(isOn: $disableLiveProcessWatchdog) {
-                            Text("Disable LiveProcess watchdog termination")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("禁用 LiveProcess 看门狗终止")
+                                Text("防止系统看门狗杀掉 LiveProcess；刷新总被中途杀掉时才开。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             export()
                         } label: {
-                            Text("Export Cert")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("导出证书")
+                                Text("导出当前签名证书（p12）备份或迁移；证书文件敏感，不要外发。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             exportDyld()
                         } label: {
-                            Text("Export Dyld")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("导出 Dyld")
+                                Text("导出动态链接器文件，供开发者分析调试。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             Task { await nukeSideStore() }
                         } label: {
-                            Text("Nuke SideStore")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("重置 SideStore")
+                                Text("清空内置 SideStore 数据并重置，需重新登录配对，非必要别点。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             exportMainBundle()
                         } label: {
-                            Text("Export Main Bundle")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("导出主程序包")
+                                Text("导出 LC 主程序 .app，供备份或重新打包。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             resetSymbolOffsets()
                         } label: {
-                            Text("Reset Symbol Offsets")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("重置符号偏移")
+                                Text("重置插件注入的符号偏移缓存；iOS 升级后插件失效时用。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Button {
                             presentFLEXOverlay()
                         } label: {
-                            Text("Show FLEX Overlay")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("显示 FLEX 浮层")
+                                Text("打开 FLEX 界面调试工具；未装 FLEX 时不可用。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .disabled(NSClassFromString("FLEXManager") == nil)
                     } header: {
-                        Text("Developer Settings")
+                        Text("开发者设置")
                     } footer: {
                         Text("lc.settings.injectLCItselfDesc".loc)
                     }

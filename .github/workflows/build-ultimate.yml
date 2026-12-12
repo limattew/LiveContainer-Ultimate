@@ -439,7 +439,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath "$PWD/build/dd-sim" \
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 \
             2>&1 | tee build/sim-build.log | tail -n 60 || true
           grep -E "error:|BUILD FAILED|Signing|provisioning" build/sim-build.log | head -25 | while IFS= read -r line; do echo "::error::$line"; done
           tail -n 30 build/sim-build.log | while IFS= read -r line; do echo "::warning::TAIL $line"; done

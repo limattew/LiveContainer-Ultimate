@@ -441,7 +441,6 @@ jobs:
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 \
             2>&1 | tee build/sim-build.log | tail -n 60 || true
-          grep -E "error:|BUILD FAILED|Signing|provisioning" build/sim-build.log | head -25 | while IFS= read -r line; do echo "::error::$line"; done
           find build/dd-sim/Build/Products -maxdepth 2 -name "LiveContainer.app" | grep -q . || exit 65
       - name: Boot simulator, install, screenshot x3
         run: |

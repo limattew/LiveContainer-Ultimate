@@ -379,10 +379,14 @@ jobs:
           <key>CFBundleShortVersionString</key><string>1.0</string>
           <key>CFBundleVersion</key><string>1</string>
           <key>MinimumOSVersion</key><string>15.0</string>
+          <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
+          <key>DTPlatformName</key><string>iphonesimulator</string>
+          <key>DTSDKName</key><string>iphonesimulator27.2</string>
           </dict></plist>
           PLIST
           rm -rf LiveContainer/Dependencies/StikJIT.xcframework
-          xcodebuild -create-xcframework -framework /tmp/stikjit-stub/StikJIT.framework -output LiveContainer/Dependencies/StikJIT.xcframework
+          file /tmp/stikjit-stub/StikJIT.framework/StikJIT | while IFS= read -r l; do echo "::warning::FILE $l"; done
+          xcodebuild -create-xcframework -framework /tmp/stikjit-stub/StikJIT.framework -output LiveContainer/Dependencies/StikJIT.xcframework 2>&1 | tee /tmp/xcf.log; grep -iE "error|warning" /tmp/xcf.log | head -5 | while IFS= read -r l; do echo "::error::XCF $l"; done; test -d LiveContainer/Dependencies/StikJIT.xcframework
           ls LiveContainer/Dependencies/StikJIT.xcframework
       - name: Build for iOS Simulator
         run: |

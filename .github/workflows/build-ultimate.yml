@@ -367,6 +367,8 @@ jobs:
             /tmp/stikjit-stub/StikJIT.swift 2>&1 | tee /tmp/swiftc.log; grep -E "error:" /tmp/swiftc.log | head -5 | while IFS= read -r l; do echo "::error::SWIFTC $l"; done
           ls /tmp/stikjit-stub/*.swiftmodule 2>/dev/null || true
           find /tmp/stikjit-stub -name "*.swiftdoc" -exec cp {} /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftdoc \; || true
+          printf 'framework module StikJIT { umbrella header "StikJIT.h" export * module * { export * } }' > /tmp/stikjit-stub/StikJIT.framework/Modules/module.modulemap
+          printf '// simulator stub\n' > /tmp/stikjit-stub/StikJIT.framework/Headers/StikJIT.h
           ls -R /tmp/stikjit-stub/StikJIT.framework/Modules | head -20
                     cat > /tmp/stikjit-stub/StikJIT.framework/Info.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -388,6 +390,8 @@ jobs:
           rm -rf LiveContainer/Dependencies/StikJIT.xcframework
           mkdir -p LiveContainer/Dependencies/StikJIT.xcframework/ios-arm64-simulator
           cp -R /tmp/stikjit-stub/StikJIT.framework LiveContainer/Dependencies/StikJIT.xcframework/ios-arm64-simulator/
+          mkdir -p LiveContainer/Dependencies/StikJIT.xcframework/ios-arm64
+          cp -R /tmp/stikjit-stub/StikJIT.framework LiveContainer/Dependencies/StikJIT.xcframework/ios-arm64/
           cat > LiveContainer/Dependencies/StikJIT.xcframework/Info.plist <<'XCFPLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

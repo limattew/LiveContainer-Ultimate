@@ -10,7 +10,7 @@ import SwiftUI
 import UIKit
 import CryptoKit
 
-struct AltStoreSourceAppVersion: Identifiable, Hashable {
+struct AltStoreSourceAppVersion: Identifiable, Hashable, @unchecked Sendable {
     let id = UUID()
     let version: String
     let buildVersion: String?
@@ -20,7 +20,7 @@ struct AltStoreSourceAppVersion: Identifiable, Hashable {
     let size: Int64?
 }
 
-struct AltStoreSourceApp: Identifiable, Hashable {
+struct AltStoreSourceApp: Identifiable, Hashable, @unchecked Sendable {
     let id = UUID()
     let name: String
     let bundleIdentifier: String
@@ -35,7 +35,7 @@ struct AltStoreSourceApp: Identifiable, Hashable {
     let isBeta: Bool
 }
 
-struct AltStoreSource: Identifiable, Hashable {
+struct AltStoreSource: Identifiable, Hashable, @unchecked Sendable {
     let id = UUID()
     let name: String
     let identifier: String?
@@ -1247,8 +1247,8 @@ struct LCUpdatesView: View {
     @EnvironmentObject private var sharedModel: SharedModel
 
     private func isNewer(_ a: String, than b: String) -> Bool {
-        let pa = a.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
-        let pb = b.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let pa = a.split(separator: ".").map { Int($0.filter { $0.isNumber }) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0.filter { $0.isNumber }) ?? 0 }
         for i in 0..<max(pa.count, pb.count) {
             let x = i < pa.count ? pa[i] : 0
             let y = i < pb.count ? pb[i] : 0
@@ -1281,7 +1281,7 @@ struct LCUpdatesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(updates, id: \.app.id) { item in
+                List { ForEach(updates, id: \.app.id) { item in
                     HStack(spacing: 12) {
                         SourceIconView(url: item.app.iconURL)
                             .frame(width: 44, height: 44)
@@ -1295,6 +1295,7 @@ struct LCUpdatesView: View {
                         Button("更新") { onInstall(item.app) }
                             .buttonStyle(.borderedProminent)
                     }
+                }
                 }
                 .listStyle(.insetGrouped)
             }

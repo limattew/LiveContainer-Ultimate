@@ -317,10 +317,7 @@ jobs:
           set -ex
           trap 'echo "::error::prepare failed at line $LINENO"' ERR
           (cd LiveContainer && bash .github/prepare_dependencies.sh)
-          ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
-          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done || true
-          echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
-          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done 2>/dev/null | tr '\n' ' ')"
+          ls LiveContainer/Dependencies/StikJIT.xcframework
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
           (cd StikPairFFI && cargo build --release --target aarch64-apple-ios && cargo build --release --target aarch64-apple-ios-sim)
           rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
@@ -406,80 +403,6 @@ jobs:
           <key>XCFrameworkFormatVersion</key><string>1.0</string>
           </dict></plist>
           XCFPLIST
-          ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
-          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done || true
-          echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
-          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done 2>/dev/null | tr '\n' ' ')"
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          (cd StikPairFFI && cargo build --release --target aarch64-apple-ios && cargo build --release --target aarch64-apple-ios-sim)
-          rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
-          xcodebuild -create-xcframework \
-            -library StikPairFFI/target/aarch64-apple-ios/release/libstikpair_ffi.a -headers StikPairFFI/include \
-            -library StikPairFFI/target/aarch64-apple-ios-sim/release/libstikpair_ffi.a -headers StikPairFFI/include \
-            -output LiveContainer/Dependencies/StikPairFFI.xcframework
-          ls LiveContainer/Dependencies/StikPairFFI.xcframework
-
-          # StikJIT 只有真机切片：模拟器验证用同名空壳框架（仅截图，不进真机包）
-          mkdir -p /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule /tmp/stikjit-stub/StikJIT.framework/Headers
-          cat > /tmp/stikjit-stub/StikJIT.swift <<'SWIFT'
-          import Foundation
-          public struct DDIPaths {
-              public var imagePath: String; public var trustcachePath: String; public var manifestPath: String
-              public var cryptexInfoPath: String; public var rootHashPath: String
-              public static func `default`(in dir: URL) -> DDIPaths {
-                  DDIPaths(imagePath: dir.appendingPathComponent("Image.dmg").path,
-                           trustcachePath: dir.appendingPathComponent("Image.dmg.trustcache").path,
-                           manifestPath: dir.appendingPathComponent("BuildManifest.plist").path,
-                           cryptexInfoPath: dir.appendingPathComponent("Image.dmg.cryptex_info").path,
-                           rootHashPath: dir.appendingPathComponent("Image.dmg.root_hash").path)
-              }
-          }
-          public enum StikJIT {
-              public struct Configuration { public init(connectionTimeout: TimeInterval) {} }
-              public enum PreparationStage {
-                  case checkingReachability, checkingDDI, downloadingDDI(Double, String), mountingDDI(Double), verifyingDDI, ready
-              }
-              public enum Script { case universal, legacy, customBase64(String) }
-              public struct SecurityState { public var isTXMPresent: Bool? }
-              public enum Readiness { case ready(SecurityState), unreachable(String), preparationFailed(String) }
-              public static var isTXMPresent: Bool? { nil }
-              public static func prepareDevice(pairingFile: URL, paths: DDIPaths, configuration: Configuration, progress: (PreparationStage) -> Void) -> Readiness { .unreachable("simulator stub") }
-              public static func enableJIT(targetPID: Int32, pairingFile: URL, ddiPaths: DDIPaths, configuration: Configuration, script: Script, forceScript: Bool, preparationProgress: (PreparationStage) -> Void, progress: (String) -> Void) throws {}
-              public static func isDDIMounted(pairingFile: URL, configuration: Configuration) throws -> Bool { false }
-              public static func resetCachedDDI(at paths: DDIPaths) throws {}
-          }
-          SWIFT
-          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          swiftc -emit-library -emit-module -module-name StikJIT \
-            -target arm64-apple-ios15.0-simulator -sdk "$SDK" \
-            -o /tmp/stikjit-stub/StikJIT.framework/StikJIT \
-            -emit-module-path /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftmodule \
-            /tmp/stikjit-stub/StikJIT.swift 2>&1 | tee /tmp/swiftc.log; grep -E "error:" /tmp/swiftc.log | head -5 | while IFS= read -r l; do echo "::error::SWIFTC $l"; done
-          ls /tmp/stikjit-stub/*.swiftmodule 2>/dev/null || true
-          find /tmp/stikjit-stub -name "*.swiftdoc" -exec cp {} /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftdoc \; || true
-          printf 'framework module StikJIT { umbrella header "StikJIT.h" export * module * { export * } }' > /tmp/stikjit-stub/StikJIT.framework/Modules/module.modulemap
-          printf '// simulator stub\n' > /tmp/stikjit-stub/StikJIT.framework/Headers/StikJIT.h
-          cat > /tmp/stikjit-stub/StikJIT.framework/Info.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-          <key>CFBundleExecutable</key><string>StikJIT</string>
-          <key>CFBundleIdentifier</key><string>com.stikjit.stub</string>
-          <key>CFBundleName</key><string>StikJIT</string>
-          <key>CFBundlePackageType</key><string>FMWK</string>
-          <key>CFBundleShortVersionString</key><string>1.0</string>
-          <key>CFBundleVersion</key><string>1</string>
-          <key>MinimumOSVersion</key><string>15.0</string>
-          <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
-          <key>DTPlatformName</key><string>iphonesimulator</string>
-          <key>DTSDKName</key><string>iphonesimulator27.2</string>
-          </dict></plist>
-          PLIST
-          rm -rf LiveContainer/Dependencies/StikJIT.xcframework
-          file /tmp/stikjit-stub/StikJIT.framework/StikJIT | while IFS= read -r l; do echo "::warning::FILE $l"; done
-          xcodebuild -create-xcframework -framework /tmp/stikjit-stub/StikJIT.framework -output LiveContainer/Dependencies/StikJIT.xcframework 2>&1 | tee /tmp/xcf.log; grep -iE "error|warning" /tmp/xcf.log | head -5 | while IFS= read -r l; do echo "::error::XCF $l"; done; test -d LiveContainer/Dependencies/StikJIT.xcframework
-          ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
-          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done
       - name: Build for iOS Simulator
         run: |
           set -o pipefail

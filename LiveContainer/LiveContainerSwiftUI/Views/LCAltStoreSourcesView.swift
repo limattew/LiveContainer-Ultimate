@@ -920,15 +920,25 @@ private struct AltStoreSourceSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                Button(action: toggleExpanded) {
+                NavigationLink {
+                    LCSourceDetailView(item: item, onInstall: onInstall, onRefresh: onRefresh)
+                } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .foregroundStyle(.secondary)
                         SourceIconView(url: item.primaryIconURL)
                             .frame(width: 36, height: 36)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text(item.source?.name ?? item.displayName)
-                            .font(.system(.title2).bold())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.source?.name ?? item.displayName)
+                                .font(.system(.title2).bold())
+                                .foregroundStyle(.primary)
+                            if let count = item.source?.apps.count {
+                                Text("共 \(count) 个 App，点开查看全部")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .buttonStyle(.plain)
@@ -995,6 +1005,82 @@ private struct AltStoreSourceSectionView: View {
             } else if item.isLoading {
                 ProgressView("lc.sources.loading".loc)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+
+// MARK: - zh7 源详情页：点开一个源看全部 App
+
+private struct LCSourceDetailView: View {
+    let item: AltStoreSourcesViewModel.SourceItem
+    let onInstall: (AltStoreSourceApp) -> Void
+    let onRefresh: () -> Void
+    @State private var query = ""
+    @EnvironmentObject private var sharedModel: SharedModel
+
+    private var allApps: [AltStoreSourceApp] { item.source?.apps ?? [] }
+    private var filteredApps: [AltStoreSourceApp] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return allApps }
+        return allApps.filter {
+            $0.name.lowercased().contains(q)
+                || $0.bundleIdentifier.lowercased().contains(q)
+                || ($0.developerName?.lowercased().contains(q) ?? false)
+                || ($0.subtitle?.lowercased().contains(q) ?? false)
+        }
+    }
+    private var installedBundleIDs: Set<String> {
+        Set(sharedModel.apps.map { $0.appInfo.bundleIdentifier() })
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if let subtitle = item.source?.subtitle, !subtitle.isEmpty {
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                if let desc = item.source?.description, !desc.isEmpty {
+                    Text(desc).font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("共 \(allApps.count) 个 App")
+                    .font(.caption).foregroundStyle(.secondary)
+                if item.isLoading {
+                    ProgressView("lc.sources.loading".loc)
+                } else if let error = item.error {
+                    Text(error).font(.footnote).foregroundStyle(.red)
+                    Button("lc.sources.refresh".loc, action: onRefresh)
+                } else if filteredApps.isEmpty {
+                    Text("lc.sources.section.noApps".loc)
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if let source = item.source {
+                    ForEach(filteredApps) { app in
+                        VStack(alignment: .leading, spacing: 6) {
+                            LCSourceAppBanner(app: app, source: source, installAction: onInstall)
+                            if installedBundleIDs.contains(app.bundleIdentifier) {
+                                Text("已安装，点「安装」即覆盖更新到 \(app.latestVersion?.version ?? "最新版")")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 4)
+                            }
+                            if let desc = app.description, !desc.isEmpty {
+                                Text(desc)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                                    .padding(.horizontal, 4)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .navigationTitle(item.source?.name ?? item.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索这个源里的 App")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("lc.sources.refresh".loc, systemImage: "arrow.clockwise", action: onRefresh)
             }
         }
     }

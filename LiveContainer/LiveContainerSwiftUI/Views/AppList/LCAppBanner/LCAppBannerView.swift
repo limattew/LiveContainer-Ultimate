@@ -168,6 +168,11 @@ final class LCAppBannerRootView: UIView {
         bit32Badge.isHidden = !model.uiIs32bit
         bit32Badge.backgroundColor = UIColor(named: "32BitBadgeColor") ?? .systemBlue
 
+        // zh10 内置美化：圆角/渐变/主题色即时生效
+        layer.cornerRadius = LCBeautify.cardRadius
+        iconImageView.layer.cornerRadius = LCBeautify.iconRadius
+        gradientLayer.isHidden = !LCBeautify.gradientEnabled
+        gradientLayer.colors = [LCBeautify.theme.start.withAlphaComponent(0.22).cgColor, LCBeautify.theme.end.withAlphaComponent(0.22).cgColor]
         visualBackgroundView.backgroundColor = dynamicColors
             ? mainColor.withAlphaComponent(0.30) // zh9 美化：动态色更柔和
             : (UIColor(named: "AppBannerBG") ?? .secondarySystemBackground)

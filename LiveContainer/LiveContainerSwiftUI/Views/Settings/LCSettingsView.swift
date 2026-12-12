@@ -85,6 +85,10 @@ struct LCSettingsView: View {
     @State var store : Store = .Unknown
     
     @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
+    @AppStorage(LCBeautify.themeKey) var beautifyTheme = 0
+    @AppStorage(LCBeautify.iconRadiusKey) var beautifyIconRadius = 14.0
+    @AppStorage(LCBeautify.cardRadiusKey) var beautifyCardRadius = 16.0
+    @AppStorage(LCBeautify.gradientKey) var beautifyGradient = true
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
     @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
     @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
@@ -150,30 +154,97 @@ struct LCSettingsView: View {
                     Text("Ultimate 性能增强")
                 }
 
-                if LCBuiltInModulesManager.hasAnyBuiltInModule {
-                    Section {
-                        if LCBuiltInModulesManager.isAnimeThemeBundled {
-                            Toggle(isOn: $builtInAnimeThemeEnabled) {
-                                Label("桌面美化主题 LCAnimeTheme（关掉即切回原版）", systemImage: "paintbrush.fill")
-                            }
-                            .onChange(of: builtInAnimeThemeEnabled) { newVal in
-                                LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
+                Section {
+                    // zh10: 内置美化，不依赖插件，改完即时生效
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("主题色", systemImage: "paintpalette.fill")
+                        HStack(spacing: 14) {
+                            ForEach(Array(LCBeautify.themes.enumerated()), id: \.offset) { idx, theme in
+                                Button {
+                                    beautifyTheme = idx
+                                    LCBeautify.notifyChanged()
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(LinearGradient(colors: [Color(uiColor: theme.start), Color(uiColor: theme.end)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                                .frame(width: 38, height: 38)
+                                            if beautifyTheme == idx {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 15, weight: .bold))
+                                                    .foregroundColor(.white)
+                                            }
+                                        }
+                                        Text(theme.name).font(.caption2).foregroundColor(.primary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        if LCBuiltInModulesManager.isModHubBundled {
-                            Toggle(isOn: $builtInModHubEnabled) {
-                                Label("启用 Mod 工坊悬浮球（LCModHub）", systemImage: "puzzlepiece.extension.fill")
-                            }
-                            .onChange(of: builtInModHubEnabled) { newVal in
-                                LCBuiltInModulesManager.isModHubEnabled = newVal
-                            }
-                        }
-                    } header: {
-                        Text("美化") // zh9: 主题/美化设置统一放设置页，不放应用列表
-                    } footer: {
-                        Text("本版本已原生内嵌 LCAnimeTheme 美化模块与 LCModHub Mod 工坊模块，启动第 1 帧直接进入二次元界面（无原版闪烁）。随时可关闭开关无损切回纯原版界面，或再切回二次元主题。")
                     }
+                    .padding(.vertical, 2)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label("图标圆角", systemImage: "app.fill")
+                            Spacer()
+                            Text("\(Int(beautifyIconRadius))").foregroundColor(.secondary)
+                        }
+                        Slider(value: $beautifyIconRadius, in: 0...30, step: 1)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label("卡片圆角", systemImage: "rectangle.roundedtop.fill")
+                            Spacer()
+                            Text("\(Int(beautifyCardRadius))").foregroundColor(.secondary)
+                        }
+                        Slider(value: $beautifyCardRadius, in: 0...28, step: 1)
+                    }
+                    Toggle(isOn: $beautifyGradient) {
+                        Label("背景渐变", systemImage: "sun.horizon.fill")
+                    }
+                    // 实时预览
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: beautifyIconRadius, style: .continuous)
+                            .fill(LinearGradient(colors: [Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start), Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].end)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 52, height: 52)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("美化预览").font(.headline)
+                            Text("改完立刻生效，去应用页看效果").font(.caption).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: beautifyCardRadius, style: .continuous)
+                            .fill(beautifyGradient
+                                  ? AnyShapeStyle(LinearGradient(colors: [Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start).opacity(0.25), Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].end).opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                  : AnyShapeStyle(Color.secondary.opacity(0.12)))
+                    )
+                    if LCBuiltInModulesManager.isAnimeThemeBundled {
+                        Toggle(isOn: $builtInAnimeThemeEnabled) {
+                            Label("桌面美化主题 LCAnimeTheme（关掉即切回原版）", systemImage: "paintbrush.fill")
+                        }
+                        .onChange(of: builtInAnimeThemeEnabled) { newVal in
+                            LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
+                        }
+                    }
+                    if LCBuiltInModulesManager.isModHubBundled {
+                        Toggle(isOn: $builtInModHubEnabled) {
+                            Label("启用 Mod 工坊悬浮球（LCModHub）", systemImage: "puzzlepiece.extension.fill")
+                        }
+                        .onChange(of: builtInModHubEnabled) { newVal in
+                            LCBuiltInModulesManager.isModHubEnabled = newVal
+                        }
+                    }
+                } header: {
+                    Text("美化") // zh10: 内置美化，始终显示，不依赖插件
+                } footer: {
+                    Text("主题色、图标/卡片圆角、背景渐变改完即时生效并自动保存，不需要装任何插件。")
                 }
+                .onChange(of: beautifyIconRadius) { _ in LCBeautify.notifyChanged() }
+                .onChange(of: beautifyCardRadius) { _ in LCBeautify.notifyChanged() }
+                .onChange(of: beautifyGradient) { _ in LCBeautify.notifyChanged() }
 
                 if sharedModel.multiLCStatus != 2 {
                     Section{

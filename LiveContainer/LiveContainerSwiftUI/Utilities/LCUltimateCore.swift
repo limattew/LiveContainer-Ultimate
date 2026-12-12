@@ -1580,3 +1580,45 @@ struct LCUltimateDiagnosticSnapshot {
         return lines.joined(separator: "\n")
     }
 }
+
+// MARK: - zh10 内置美化（不依赖任何插件，设置页可调、即时生效、持久化）
+
+enum LCBeautify {
+    static let themeKey = "LCBeautifyThemeIndex"
+    static let iconRadiusKey = "LCBeautifyIconRadius"
+    static let cardRadiusKey = "LCBeautifyCardRadius"
+    static let gradientKey = "LCBeautifyGradientEnabled"
+    static let didChangeNotification = Notification.Name("LCBeautifyDidChange")
+
+    struct Theme { let name: String; let start: UIColor; let end: UIColor }
+    static let themes: [Theme] = [
+        Theme(name: "蓝紫", start: UIColor(red: 0.35, green: 0.45, blue: 1.00, alpha: 1), end: UIColor(red: 0.62, green: 0.35, blue: 1.00, alpha: 1)),
+        Theme(name: "粉色", start: UIColor(red: 1.00, green: 0.45, blue: 0.65, alpha: 1), end: UIColor(red: 1.00, green: 0.30, blue: 0.50, alpha: 1)),
+        Theme(name: "绿色", start: UIColor(red: 0.18, green: 0.83, blue: 0.65, alpha: 1), end: UIColor(red: 0.10, green: 0.62, blue: 0.56, alpha: 1)),
+        Theme(name: "橙色", start: UIColor(red: 1.00, green: 0.70, blue: 0.28, alpha: 1), end: UIColor(red: 1.00, green: 0.54, blue: 0.24, alpha: 1)),
+        Theme(name: "青色", start: UIColor(red: 0.20, green: 0.75, blue: 0.95, alpha: 1), end: UIColor(red: 0.15, green: 0.55, blue: 0.95, alpha: 1)),
+        Theme(name: "红色", start: UIColor(red: 1.00, green: 0.42, blue: 0.42, alpha: 1), end: UIColor(red: 0.92, green: 0.25, blue: 0.35, alpha: 1)),
+    ]
+
+    static var themeIndex: Int {
+        let v = UserDefaults.standard.integer(forKey: themeKey)
+        return (0..<themes.count).contains(v) ? v : 0
+    }
+    static var theme: Theme { themes[themeIndex] }
+    static var accentColor: Color { Color(uiColor: theme.start) }
+    static var iconRadius: CGFloat {
+        let ud = UserDefaults.standard
+        return ud.object(forKey: iconRadiusKey) == nil ? 14 : CGFloat(ud.double(forKey: iconRadiusKey))
+    }
+    static var cardRadius: CGFloat {
+        let ud = UserDefaults.standard
+        return ud.object(forKey: cardRadiusKey) == nil ? 16 : CGFloat(ud.double(forKey: cardRadiusKey))
+    }
+    static var gradientEnabled: Bool {
+        let ud = UserDefaults.standard
+        return ud.object(forKey: gradientKey) == nil ? true : ud.bool(forKey: gradientKey)
+    }
+    static func notifyChanged() {
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+}

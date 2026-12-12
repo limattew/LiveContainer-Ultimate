@@ -130,6 +130,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) private var builtInAnimeThemeEnabled = true
+    @AppStorage(LCBeautify.themeKey) private var beautifyTheme = 0
+    @AppStorage(LCBeautify.gradientKey) private var beautifyGradient = true
     @State private var builtInThemeRevision = 0
 
     private var shouldRenderBuiltInAnimeTheme: Bool {
@@ -275,6 +277,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
                     }
                     .coordinateSpace(name: "scroll")
+                    .background {
+                        if beautifyGradient {
+                            LinearGradient(colors: [Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start).opacity(0.18), Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].end).opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                .ignoresSafeArea()
+                        }
+                    }
                     .onAppear {
                         onAppear()
                         if sharedAppSortManager.sortedApps.isEmpty && !sharedModel.apps.isEmpty {

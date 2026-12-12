@@ -18,6 +18,7 @@ struct LCTabView: View {
     @State var shouldToggleMainWindowOpen = false
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
+    @AppStorage(LCBeautify.themeKey) var beautifyTheme = 0
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
@@ -65,7 +66,7 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
-        .tint(Color(red: 0.38, green: 0.42, blue: 0.95)) // zh9 美化：统一靛蓝强调色
+        .tint(Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start)) // zh10 美化：主题色即时生效
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
@@ -109,6 +110,17 @@ struct LCTabView: View {
                 }
                 .navigationTitle("lc.common.error".loc)
                 .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .onAppear {
+            // zh10 模拟器验证入口：--lc-verify-tab=settings --lc-verify-theme=1
+            for arg in ProcessInfo.processInfo.arguments {
+                if arg.hasPrefix("--lc-verify-theme="), let idx = Int(arg.dropFirst("--lc-verify-theme=".count)) {
+                    UserDefaults.standard.set(idx, forKey: LCBeautify.themeKey)
+                    beautifyTheme = idx
+                }
+                if arg == "--lc-verify-tab=settings" { sharedModel.selectedTab = .settings }
+                if arg == "--lc-verify-tab=apps" { sharedModel.selectedTab = .apps }
             }
         }
         .task {

@@ -625,11 +625,12 @@ extension LCUtils {
         }
     }
     
-    static func openSideStore(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil) {
+    static func openSideStore(delegate: LCAppModelDelegate? = nil, urlStr: String? = nil, inPlaceWindow: Bool = false) {
         let sideStoreApp = LCAppModel(appInfo: BuiltInSideStoreAppInfo.shared, delegate: delegate)
-        
+
         Task {
-            try await sideStoreApp.runApp(bundleIdOverride: "builtinSideStore", urlStr: urlStr)
+            // zh10: inPlaceWindow=true 时在 LC 内虚拟窗口原地运行，不全屏跳转 SideStore
+            try await sideStoreApp.runApp(multitask: inPlaceWindow ? true : nil, bundleIdOverride: "builtinSideStore", urlStr: urlStr)
         }
     }
 
@@ -645,8 +646,8 @@ extension LCUtils {
             let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
             await MainActor.run {
                 if probe.isReachable {
-                    onStatusMessage?("小火箭回环 10.7.0.1 已通，正在通过回环通道续签（不打开任何 VPN App）...")
-                    openSideStore(delegate: delegate, urlStr: targetURL)
+                    onStatusMessage?("小火箭回环 10.7.0.1 已通，正在 LC 内原地续签（不跳转 SideStore、不打开任何 VPN App），进度在弹出的小窗口里看，完成后关掉小窗口即可。")
+                    openSideStore(delegate: delegate, urlStr: targetURL, inPlaceWindow: true)
                 } else {
                     onStatusMessage?("未检测到小火箭回环 10.7.0.1。请先打开小火箭并保持连接（设置里开「包含路由 10.7.0.1/32」），再回来点续签。不会为你打开 LocalDevVPN 或其他 VPN App。")
                 }

@@ -85,7 +85,7 @@ struct LCRenewalView: View {
                     } label: {
                         Label("打开内置 SideStore", systemImage: "wrench.and.screwdriver")
                     }
-                    Text("续签只走小火箭回环通道（10.7.0.1），不唤起 LocalDevVPN 或任何 VPN App。检测不到回环时只会提示你开小火箭。续签后签名重置 7 天。")
+                    Text("续签在 LC 内原地完成：只走小火箭回环通道（10.7.0.1），不跳转 SideStore、不唤起任何 VPN App。检测不到回环时只提示开小火箭。续签后签名重置 7 天。")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }

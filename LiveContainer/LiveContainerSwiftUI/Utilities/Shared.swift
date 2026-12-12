@@ -311,6 +311,7 @@ public enum LCTabIdentifier: Hashable {
     case sources
     case apps
     case tweaks
+    case renewal
     case settings
 }
 

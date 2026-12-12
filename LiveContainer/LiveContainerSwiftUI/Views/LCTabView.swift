@@ -43,6 +43,13 @@ struct LCTabView: View {
                     .tag(LCTabIdentifier.tweaks)
             }
             
+            if DataManager.shared.model.multiLCStatus != 2 {
+                LCRenewalView()
+                    .tabItem {
+                        Label("续签", systemImage: "arrow.triangle.2.circlepath.circle")
+                    }
+                    .tag(LCTabIdentifier.renewal)
+            }
             LCSettingsView()
                 .tabItem {
                     Label("lc.tabView.settings".loc, systemImage: "gearshape.fill")

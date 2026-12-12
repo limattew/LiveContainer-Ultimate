@@ -312,6 +312,20 @@ jobs:
         uses: maxim-lobanov/setup-xcode@v1.6.0
         with:
           xcode-version: '27.2'
+      - name: Prepare dependencies (StikJIT + StikPairFFI simulator slice)
+        run: |
+          set -e
+          (cd LiveContainer && bash .github/prepare_dependencies.sh)
+          ls LiveContainer/Dependencies/StikJIT.xcframework || true
+          echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework 2>/dev/null | tr '\n' ' ')"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          (cd StikPairFFI && cargo build --release --target aarch64-apple-ios && cargo build --release --target aarch64-apple-ios-sim)
+          rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
+          xcodebuild -create-xcframework \
+            -library StikPairFFI/target/aarch64-apple-ios/release/libstikpair_ffi.a -headers StikPairFFI/include \
+            -library StikPairFFI/target/aarch64-apple-ios-sim/release/libstikpair_ffi.a -headers StikPairFFI/include \
+            -output LiveContainer/Dependencies/StikPairFFI.xcframework
+          ls LiveContainer/Dependencies/StikPairFFI.xcframework
       - name: Build for iOS Simulator
         run: |
           set -o pipefail

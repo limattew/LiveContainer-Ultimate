@@ -161,8 +161,10 @@ final class AltStoreSourcesViewModel: ObservableObject {
         guard !hasLoadedSources else { return }
         hasLoadedSources = true
         loadStoredSources()
-        Task {
-            await refreshAllSources()
+        // zh6 防卡：缓存 30 分钟内不自动全量刷新，先显示缓存
+        let last = UserDefaults.standard.double(forKey: "LCAltStoreLastRefresh")
+        if Date().timeIntervalSince1970 - last > 1800 {
+            Task { await refreshAllSources() }
         }
     }
     
@@ -196,9 +198,13 @@ final class AltStoreSourcesViewModel: ObservableObject {
             return
         }
         isRefreshingAll = true
-        for url in sources.map({ $0.url }) {
-            await refreshSource(url: url)
+        // zh6：并行刷新所有源，不再串行逐个等
+        await withTaskGroup(of: Void.self) { group in
+            for url in sources.map({ $0.url }) {
+                group.addTask { await self.refreshSource(url: url) }
+            }
         }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "LCAltStoreLastRefresh")
         isRefreshingAll = false
     }
     
@@ -234,11 +240,24 @@ final class AltStoreSourcesViewModel: ObservableObject {
         let stored = defaults.array(forKey: defaultsKey) as? [String] ?? []
         let urls = stored.compactMap { URL(string: $0) }
         self.sources = urls.map { SourceItem(url: $0, isLoading: false) }
-        for index in sources.indices {
-            let url = sources[index].url
-            if let data = cachedData(for: url),
-               let cachedSource = try? AltStoreSourceLoader.decode(from: data, baseURL: url) {
-                sources[index].source = cachedSource
+        // zh6 防卡：大源 JSON 解码放后台线程，主线程只更新 UI
+        let cacheURLs = urls
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var decoded: [URL: AltStoreSource] = [:]
+            for url in cacheURLs {
+                if let data = await self?.cachedData(for: url),
+                   let cachedSource = try? AltStoreSourceLoader.decode(from: data, baseURL: url) {
+                    decoded[url] = cachedSource
+                }
+            }
+            let result = decoded
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for index in self.sources.indices {
+                    if let cached = result[self.sources[index].url], self.sources[index].source == nil {
+                        self.sources[index].source = cached
+                    }
+                }
             }
         }
     }
@@ -319,7 +338,11 @@ private extension AltStoreSourcesViewModel {
 
 enum AltStoreSourceLoader {
     static func load(from url: URL) async throws -> (AltStoreSource, Data) {
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        config.requestCachePolicy = .reloadRevalidatingCacheData
+        let (data, response) = try await URLSession(configuration: config).data(from: url)
         if let httpResponse = response as? HTTPURLResponse,
            !(200...299).contains(httpResponse.statusCode) {
             throw NSError(domain: "AltStoreSource", code: httpResponse.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(httpResponse.statusCode)"])
@@ -427,13 +450,19 @@ enum AltStoreSourceLoader {
         )
     }
     
+    // zh6 防卡：格式器复用，不再每个版本新建（大源数千版本）
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let shortFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
     private static func parseDate(_ value: String?) -> Date? {
         guard let value else { return nil }
-        if let isoDate = ISO8601DateFormatter().date(from: value) {
+        if let isoDate = isoFormatter.date(from: value) {
             return isoDate
         }
-        let shortFormatter = DateFormatter()
-        shortFormatter.dateFormat = "yyyy-MM-dd"
         return shortFormatter.date(from: value)
     }
     
@@ -494,9 +523,24 @@ struct LCSourcesView: View {
     @EnvironmentObject private var sharedModel : SharedModel
     
     @State private var isViewAppeared = false
+    @State private var selectedSection = 0 // 0 软件源 1 插件库 2 更新
     
     var body: some View {
         NavigationView {
+            VStack(spacing: 0) {
+                Picker("", selection: $selectedSection) {
+                    Text("软件源").tag(0)
+                    Text("插件库").tag(1)
+                    Text("更新").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                if selectedSection == 1 {
+                    LCPluginLibraryView()
+                } else if selectedSection == 2 {
+                    LCUpdatesView(viewModel: viewModel, onInstall: install(app:))
+                } else {
             Group {
                 if viewModel.sources.isEmpty {
                     VStack(spacing: 12) {
@@ -541,6 +585,8 @@ struct LCSourcesView: View {
                         }
                         .padding(.vertical)
                     }
+                }
+            }
                 }
             }
             .navigationTitle("lc.tabView.sources".loc)
@@ -1059,25 +1105,36 @@ private struct LCSourceAppBanner: View {
     }
 }
 
+private final class SourceIconCache {
+    static let shared = SourceIconCache()
+    private let cache = NSCache<NSURL, UIImage>()
+    func image(for url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
+    func store(_ image: UIImage, for url: URL) { cache.setObject(image, forKey: url as NSURL) }
+}
+
 private struct SourceIconView: View {
     let url: URL?
-    
+    @State private var loadedImage: UIImage?
+
     var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .empty:
-                    placeholder
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                case .failure:
-                    placeholder
-                @unknown default:
-                    placeholder
-                }
+        Group {
+            if let loadedImage {
+                Image(uiImage: loadedImage).resizable().scaledToFill()
+            } else {
+                placeholder
             }
-        } else {
-            placeholder
+        }
+        .task(id: url) {
+            guard let url else { return }
+            if let cached = SourceIconCache.shared.image(for: url) {
+                loadedImage = cached
+                return
+            }
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let image = UIImage(data: data) {
+                SourceIconCache.shared.store(image, for: url)
+                loadedImage = image
+            }
         }
     }
     
@@ -1085,5 +1142,163 @@ private struct SourceIconView: View {
         Image("DefaultIcon")
             .resizable()
             .scaledToFill()
+    }
+}
+
+// MARK: - zh6 内置插件库与更新检查
+
+struct LCPluginItem: Identifiable {
+    let id = UUID()
+    let name: String
+    let desc: String
+    let version: String
+    let url: String
+    let isHost: Bool
+    var fileName: String { URL(string: url)?.lastPathComponent ?? "\(name).dylib" }
+}
+
+let lcPluginCatalog: [LCPluginItem] = [
+    .init(name: "LCAppUpdater", desc: "软件源与客体更新管理", version: "v1.5.18", url: "https://github.com/RainHuih/LCAppUpdater/releases/download/v1.5.18/LCAppUpdater.dylib", isHost: true),
+    .init(name: "ReturnToLiveContainer", desc: "客体可拖动返回按钮", version: "v1.2", url: "https://github.com/wizardeel/ReturnToLiveContainer/releases/download/v1.2/ReturnToLiveContainer.dylib", isHost: true),
+    .init(name: "LCTweakNoBackup", desc: "客体不进 iCloud 备份", version: "v1.0.0", url: "https://github.com/palxex/LCTweakNoBackup/releases/download/v1.0.0/LCTweakNoBackup.dylib", isHost: true),
+    .init(name: "LCSwitcher", desc: "侧边栏切换器（LC 3.8.0+）", version: "v1.3.6", url: "https://github.com/oilycn/LCSwitcher/releases/download/v1.3.6/LCSwitcher.dylib", isHost: true),
+    .init(name: "LCAnimeTheme", desc: "二次元主题引擎", version: "v1.4.1", url: "https://github.com/123huaiyy/LCAnimeTheme/releases/download/v1.4.1/LCAnimeTheme.dylib", isHost: true),
+    .init(name: "DisableSiriINPreferences", desc: "微信/TG 免 Siri 权限启动", version: "build-45042905731", url: "https://github.com/Tsuuko/iOS-App-Dylib-Patches/releases/download/build-45042905731/DisableSiriINPreferences.dylib", isHost: false),
+    .init(name: "PrisonFLEX", desc: "FLEX 调试加载器", version: "0.0.7", url: "https://github.com/Uraniumm/PrisonFLEX/releases/download/0.0.7/PrisonFLEX.dylib", isHost: false),
+    .init(name: "OfflineGuard", desc: "客体断网/模拟离线", version: "v1.0.1", url: "https://github.com/saury/OfflineGuard/releases/download/v1.0.1/OfflineGuard.dylib", isHost: false),
+    .init(name: "CallessKit", desc: "静默 CallKit", version: "v1.0.0", url: "https://github.com/SAOMDVN/CallessKit/releases/download/v1.0.0/CallessKit.dylib", isHost: false),
+]
+
+struct LCPluginLibraryView: View {
+    @State private var installed: Set<String> = []
+    @State private var busy: String?
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            Section("宿主插件（装进 LC 本体）") {
+                ForEach(lcPluginCatalog.filter { $0.isHost }) { row($0) }
+            }
+            Section("客体插件（注入单个 App）") {
+                ForEach(lcPluginCatalog.filter { !$0.isHost }) { row($0) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .onAppear { refreshInstalled() }
+        .alert("插件库", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("好", role: .cancel) { message = nil }
+        } message: { Text(message ?? "") }
+    }
+
+    private func row(_ plugin: LCPluginItem) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(plugin.name).font(.system(size: 15)).bold()
+                Text("\(plugin.desc) · \(plugin.version)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if busy == plugin.fileName {
+                ProgressView()
+            } else if installed.contains(plugin.fileName) {
+                Button("卸载", role: .destructive) { uninstall(plugin) }
+                    .buttonStyle(.bordered)
+            } else {
+                Button("安装") { Task { await install(plugin) } }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func refreshInstalled() {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: LCPath.tweakPath.path)) ?? []
+        installed = Set(files)
+    }
+
+    private func install(_ plugin: LCPluginItem) async {
+        guard let url = URL(string: plugin.url) else { return }
+        busy = plugin.fileName
+        defer { busy = nil }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                message = "下载失败 HTTP \(http.statusCode)"
+                return
+            }
+            try FileManager.default.createDirectory(at: LCPath.tweakPath, withIntermediateDirectories: true)
+            try data.write(to: LCPath.tweakPath.appendingPathComponent(plugin.fileName), options: .atomic)
+            try await LCUtils.signTweaks(tweakFolderUrl: LCPath.tweakPath, force: false)
+            refreshInstalled()
+            message = "\(plugin.name) 已安装并签名"
+        } catch {
+            message = "安装失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func uninstall(_ plugin: LCPluginItem) {
+        try? FileManager.default.removeItem(at: LCPath.tweakPath.appendingPathComponent(plugin.fileName))
+        refreshInstalled()
+    }
+}
+
+struct LCUpdatesView: View {
+    @ObservedObject var viewModel: AltStoreSourcesViewModel
+    let onInstall: (AltStoreSourceApp) -> Void
+    @EnvironmentObject private var sharedModel: SharedModel
+
+    private func isNewer(_ a: String, than b: String) -> Bool {
+        let pa = a.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        let pb = b.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 }
+        for i in 0..<max(pa.count, pb.count) {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+
+    private var updates: [(installed: LCAppModel, app: AltStoreSourceApp)] {
+        var result: [(LCAppModel, AltStoreSourceApp)] = []
+        let sourceApps = viewModel.sources.compactMap { $0.source }.flatMap { $0.apps }
+        for model in sharedModel.apps {
+            let bid = model.appInfo.bundleIdentifier()
+            let current = model.appInfo.version()
+            if let match = sourceApps.first(where: { $0.bundleIdentifier == bid }),
+               let latest = match.latestVersion, isNewer(latest.version, than: current) {
+                result.append((model, match))
+            }
+        }
+        return result
+    }
+
+    var body: some View {
+        Group {
+            if updates.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle").font(.system(size: 48)).foregroundColor(.secondary)
+                    Text("客体 App 都是最新版\n（基于已添加的软件源检查）")
+                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(updates, id: \.app.id) { item in
+                    HStack(spacing: 12) {
+                        SourceIconView(url: item.app.iconURL)
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.app.name).bold()
+                            Text("\(item.installed.appInfo.version()) → \(item.app.latestVersion?.version ?? "")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("更新") { onInstall(item.app) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                .listStyle(.insetGrouped)
+            }
+        }
+        .onAppear { viewModel.loadSourcesIfNeeded() }
     }
 }

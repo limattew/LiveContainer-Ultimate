@@ -470,7 +470,18 @@ jobs:
           shot 4-renewal --lc-verify-tab=renewal --lc-verify-theme=0
           echo "=== crash reports ==="
           ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -5 || true
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1); do head -c 3000 "$f" | while IFS= read -r line; do echo "::error::CRASH $line"; done; done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1); do python3 -c "
+          import json,sys
+          lines=open(sys.argv[1]).read().splitlines()
+          d=json.loads(lines[1])
+          print('::error::EXC', d.get('exception'))
+          print('::error::TERM', d.get('termination'))
+          for t in d.get('threads',[]):
+              if t.get('triggered'):
+                  for fr in t.get('frames',[])[:12]:
+                      print('::error::FRAME', fr.get('imageIndex'), fr.get('symbol'), fr.get('sourceFile'), fr.get('sourceLine'))
+          print('::error::IMAGES', [i.get('name') for i in d.get('usedImages',[])[:20]])
+          " "$f" || true; done
           xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "LiveContainer"' 2>/dev/null | tail -30 | while IFS= read -r line; do echo "::warning::LOG $line"; done || true
       - name: Upload screenshots
         if: always()

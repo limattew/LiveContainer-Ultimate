@@ -406,6 +406,18 @@ jobs:
           <key>XCFrameworkFormatVersion</key><string>1.0</string>
           </dict></plist>
           XCFPLIST
+      - name: Inject StikJIT stub types for simulator
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("LiveContainer/StikJITHeadless/StikJITHeadless.swift")
+          s = p.read_text()
+          stub = open("/tmp/stikjit-stub/StikJIT.swift").read().replace("public ", "")
+          s = s.replace("import StikJIT", stub)
+          s = s.replace("StikJIT.", "")
+          p.write_text(s)
+          print("injected")
+          PY
       - name: Build for iOS Simulator
         run: |
           set -o pipefail

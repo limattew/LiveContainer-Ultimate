@@ -314,7 +314,8 @@ jobs:
           xcode-version: '27.2'
       - name: Prepare dependencies (StikJIT + StikPairFFI simulator slice)
         run: |
-          set -e
+          set -ex
+          trap 'echo "::error::prepare failed at line $LINENO"' ERR
           (cd LiveContainer && bash .github/prepare_dependencies.sh)
           ls LiveContainer/Dependencies/StikJIT.xcframework || true
           echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework 2>/dev/null | tr '\n' ' ')"
@@ -362,7 +363,7 @@ jobs:
             -target arm64-apple-ios15.0-simulator -sdk "$SDK" \
             -o /tmp/stikjit-stub/StikJIT.framework/StikJIT \
             -emit-module-path /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftmodule \
-            /tmp/stikjit-stub/StikJIT.swift
+            /tmp/stikjit-stub/StikJIT.swift 2>&1 | tee /tmp/swiftc.log; grep -E "error:" /tmp/swiftc.log | head -5 | while IFS= read -r l; do echo "::error::SWIFTC $l"; done
           ls /tmp/stikjit-stub/*.swiftmodule 2>/dev/null || true
           find /tmp/stikjit-stub -name "*.swiftdoc" -exec cp {} /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftdoc \; || true
           printf 'framework module StikJIT { umbrella header "StikJIT.h" export * module * { export * } }' > /tmp/stikjit-stub/StikJIT.framework/Modules/module.modulemap

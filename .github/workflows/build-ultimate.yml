@@ -342,20 +342,18 @@ jobs:
                            rootHashPath: dir.appendingPathComponent("Image.dmg.root_hash").path)
               }
           }
-          public enum StikJIT {
-              public struct Configuration { public init(connectionTimeout: TimeInterval) {} }
-              public enum PreparationStage {
-                  case checkingReachability, checkingDDI, downloadingDDI(Double, String), mountingDDI(Double), verifyingDDI, ready
-              }
-              public enum Script { case universal, legacy, customBase64(String) }
-              public struct SecurityState { public var isTXMPresent: Bool? }
-              public enum Readiness { case ready(SecurityState), unreachable(String), preparationFailed(String) }
-              public static var isTXMPresent: Bool? { nil }
-              public static func prepareDevice(pairingFile: URL, paths: DDIPaths, configuration: Configuration, progress: (PreparationStage) -> Void) -> Readiness { .unreachable("simulator stub") }
-              public static func enableJIT(targetPID: Int32, pairingFile: URL, ddiPaths: DDIPaths, configuration: Configuration, script: Script, forceScript: Bool, preparationProgress: (PreparationStage) -> Void, progress: (String) -> Void) throws {}
-              public static func isDDIMounted(pairingFile: URL, configuration: Configuration) throws -> Bool { false }
-              public static func resetCachedDDI(at paths: DDIPaths) throws {}
+          public struct Configuration { public init(connectionTimeout: TimeInterval) {} }
+          public enum PreparationStage {
+              case checkingReachability, checkingDDI, downloadingDDI(Double, String), mountingDDI(Double), verifyingDDI, ready
           }
+          public enum Script { case universal, legacy, customBase64(String) }
+          public struct SecurityState { public var isTXMPresent: Bool? }
+          public enum Readiness { case ready(SecurityState), unreachable(String), preparationFailed(String) }
+          public var isTXMPresent: Bool? { nil }
+          public func prepareDevice(pairingFile: URL, paths: DDIPaths, configuration: Configuration, progress: (PreparationStage) -> Void) -> Readiness { .unreachable("simulator stub") }
+          public func enableJIT(targetPID: Int32, pairingFile: URL, ddiPaths: DDIPaths, configuration: Configuration, script: Script, forceScript: Bool, preparationProgress: (PreparationStage) -> Void, progress: (String) -> Void) throws {}
+          public func isDDIMounted(pairingFile: URL, configuration: Configuration) throws -> Bool { false }
+          public func resetCachedDDI(at paths: DDIPaths) throws {}
           SWIFT
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           swiftc -emit-library -emit-module -module-name StikJIT -enable-library-evolution -language-mode 5 \

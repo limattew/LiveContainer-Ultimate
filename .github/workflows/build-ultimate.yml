@@ -357,3 +357,13 @@ jobs:
             build/sim-shots/
             build/sim-build.log
           if-no-files-found: warn
+      - name: Attach screenshots to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 40); do
+            if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then break; fi
+            echo "waiting release... $i"; sleep 30
+          done
+          gh release upload "${{ github.ref_name }}" build/sim-shots/*.png --clobber || echo "release upload failed, artifact still available"

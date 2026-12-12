@@ -325,6 +325,8 @@ jobs:
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/sim-build.log | tail -n 60
+          grep -E "error:" build/sim-build.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+          exit ${PIPESTATUS[0]}
       - name: Boot simulator, install, screenshot x3
         run: |
           set -e

@@ -121,6 +121,7 @@ struct LCTabView: View {
                 }
                 if arg == "--lc-verify-tab=settings" { sharedModel.selectedTab = .settings }
                 if arg == "--lc-verify-tab=apps" { sharedModel.selectedTab = .apps }
+                if arg == "--lc-verify-tab=renewal" { sharedModel.selectedTab = .renewal }
             }
         }
         .task {

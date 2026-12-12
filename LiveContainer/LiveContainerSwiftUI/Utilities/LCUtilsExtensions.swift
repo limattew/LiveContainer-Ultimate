@@ -633,6 +633,8 @@ extension LCUtils {
         }
     }
 
+    /// zh10: 续签只走小火箭 10.7.0.1 回环，绝不唤起 LocalDevVPN / 任何 VPN App。
+    /// 检测不到回环时只提示打开小火箭，不打开 SideStore、不切 VPN。
     static func openSideStoreWithLoopbackCheck(
         delegate: LCAppModelDelegate? = nil,
         autoRefreshAll: Bool = false,
@@ -640,60 +642,14 @@ extension LCUtils {
     ) {
         let targetURL = autoRefreshAll ? "sidestore://refreshall" : nil
         Task {
-            let policy = LCLoopbackPolicy.current
             let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
-
-            let canProceedDirectly: Bool
-            switch policy {
-            case .autoLoopbackFirst:
-                canProceedDirectly = probe.isReachable
-            case .proxyLoopbackOnly:
-                canProceedDirectly = true
-            case .localDevVPNOnly:
-                canProceedDirectly = probe.isLocalDevVPN
-            }
-
-            if canProceedDirectly {
-                await MainActor.run {
-                    if policy == .proxyLoopbackOnly && !probe.isReachable {
-                        onStatusMessage?("当前为「仅代理本地回环」模式（未切换 LocalDevVPN），检测到 \(probe.summaryText)，正直接进入内置 SideStore...")
-                    } else if autoRefreshAll {
-                        onStatusMessage?("\(probe.summaryText)，免切换 LocalDevVPN，正在一键刷新 SideStore...")
-                    }
-                    openSideStore(delegate: delegate, urlStr: targetURL)
-                }
-                return
-            }
-
-            if probe.isCellularOnly && LCCellularJITSettings.isAutoAirplaneEnabled {
-                let openedShortcut = await MainActor.run {
-                    LCLocalDevVPNCoordinator.shared.requestRunCellularAirplaneShortcut(resumeSideStoreURL: targetURL ?? "")
-                }
-                if openedShortcut {
-                    await MainActor.run {
-                        onStatusMessage?("检测到当前为纯移动流量，已自动调用快捷指令「\(LCCellularJITSettings.shortcutName)」切换飞行模式并连接回环，回调后自动进入内置 SideStore...")
-                    }
-                    return
-                }
-            }
-
-            let openedFallback = await MainActor.run {
-                LCLocalDevVPNCoordinator.shared.requestConnectLocalDevVPN(resumeSideStoreURL: targetURL ?? "")
-            }
-            if openedFallback {
-                await MainActor.run {
-                    onStatusMessage?(autoRefreshAll
-                        ? "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动一键刷新内置 SideStore..."
-                        : "未检测到 10.7.0.1 本地回环，正在调用 LocalDevVPN 兜底连接，返回后自动打开内置 SideStore...")
-                }
-                return
-            }
-
             await MainActor.run {
-                if autoRefreshAll {
-                    onStatusMessage?("未检测到 10.7.0.1 本地回环，且未安装 LocalDevVPN，仍为你打开内置 SideStore。如需自动刷新，请在代理软件开启 10.7.0.1 回环或安装 LocalDevVPN。")
+                if probe.isReachable {
+                    onStatusMessage?("小火箭回环 10.7.0.1 已通，正在通过回环通道续签（不打开任何 VPN App）...")
+                    openSideStore(delegate: delegate, urlStr: targetURL)
+                } else {
+                    onStatusMessage?("未检测到小火箭回环 10.7.0.1。请先打开小火箭并保持连接（设置里开「包含路由 10.7.0.1/32」），再回来点续签。不会为你打开 LocalDevVPN 或其他 VPN App。")
                 }
-                openSideStore(delegate: delegate, urlStr: targetURL)
             }
         }
     }

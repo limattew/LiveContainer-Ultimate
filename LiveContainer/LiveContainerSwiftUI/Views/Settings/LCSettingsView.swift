@@ -135,7 +135,7 @@ struct LCSettingsView: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Label("一键检测回环并刷新 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                                Text("代理本地回环已通直接刷新，不通时自动用 LocalDevVPN 兜底")
+                                Text("只走小火箭 10.7.0.1 回环刷新，不唤起任何 VPN App；回环不通只提示开小火箭")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }

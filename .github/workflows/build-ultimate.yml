@@ -422,6 +422,7 @@ jobs:
           shot 1-apps-default --lc-verify-tab=apps --lc-verify-theme=0
           shot 2-settings-beautify --lc-verify-tab=settings --lc-verify-theme=0
           shot 3-apps-pink-theme --lc-verify-tab=apps --lc-verify-theme=1
+          shot 4-renewal --lc-verify-tab=renewal --lc-verify-theme=0
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

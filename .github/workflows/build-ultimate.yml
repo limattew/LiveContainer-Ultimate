@@ -358,7 +358,9 @@ jobs:
           }
           SWIFT
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          swiftc -emit-library -emit-module -module-name StikJIT \
+          swiftc -emit-library -emit-module -module-name StikJIT -enable-library-evolution \
+            -emit-module-interface-path /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftinterface \
+            -emit-private-module-interface-path /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.private.swiftinterface \
             -target arm64-apple-ios15.0-simulator -sdk "$SDK" \
             -o /tmp/stikjit-stub/StikJIT.framework/StikJIT \
             -emit-module-path /tmp/stikjit-stub/StikJIT.framework/Modules/StikJIT.swiftmodule/arm64-apple-ios-simulator.swiftmodule \

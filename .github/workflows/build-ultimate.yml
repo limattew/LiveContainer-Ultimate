@@ -439,7 +439,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath "$PWD/build/dd-sim" \
             -xcconfig "$PWD/scripts/xcconfig/ultimate.xcconfig" \
-            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 \
             2>&1 | tee build/sim-build.log | tail -n 60 || true
           grep -E "error:|BUILD FAILED|Signing|provisioning" build/sim-build.log | head -25 | while IFS= read -r line; do echo "::error::$line"; done
           tail -n 30 build/sim-build.log | while IFS= read -r line; do echo "::warning::TAIL $line"; done
@@ -474,8 +474,8 @@ jobs:
           import json,sys
           lines=open(sys.argv[1]).read().splitlines()
           d=json.loads(lines[1])
-          print('::error::EXC', d.get('exception'))
-          print('::error::TERM', d.get('termination'))
+          print('::error::EXC', str(d.get('exception'))[:400])
+          print('::error::TERM', str(d.get('termination'))[:400])
           for t in d.get('threads',[]):
               if t.get('triggered'):
                   for fr in t.get('frames',[])[:12]:

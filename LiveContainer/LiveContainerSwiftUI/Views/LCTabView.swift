@@ -26,7 +26,7 @@ struct LCTabView: View {
             if DataManager.shared.model.multiLCStatus != 2 {
                 LCSourcesView()
                     .tabItem {
-                        Label("lc.tabView.sources".loc, systemImage: "books.vertical")
+                        Label("lc.tabView.sources".loc, systemImage: "books.vertical.fill")
                     }
                     .tag(LCTabIdentifier.sources)
             }
@@ -38,7 +38,7 @@ struct LCTabView: View {
             if DataManager.shared.model.multiLCStatus != 2 {
                 LCTweaksView()
                     .tabItem{
-                        Label("lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver")
+                        Label("lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver.fill")
                     }
                     .tag(LCTabIdentifier.tweaks)
             }
@@ -46,7 +46,7 @@ struct LCTabView: View {
             if DataManager.shared.model.multiLCStatus != 2 {
                 LCRenewalView()
                     .tabItem {
-                        Label("续签", systemImage: "arrow.triangle.2.circlepath.circle")
+                        Label("续签", systemImage: "arrow.triangle.2.circlepath.circle.fill")
                     }
                     .tag(LCTabIdentifier.renewal)
             }
@@ -56,6 +56,7 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
+        .tint(Color(red: 0.38, green: 0.42, blue: 0.95)) // zh9 美化：统一靛蓝强调色
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){

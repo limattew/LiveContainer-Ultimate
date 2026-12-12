@@ -202,7 +202,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         })
                         .hidden()
                         
-                        LazyVStack {
+                        LazyVStack(spacing: 12) { // zh9 美化：卡片间距
                             ForEach(filteredApps, id: \.self) { app in
                                 LCAppBanner(appModel: app, delegate: self)
                             }
@@ -321,9 +321,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     }
                 }
                 ToolbarItem(placement: .topBarLeading) {
-                    if UserDefaults.sideStoreExist() || UserDefaults.stikDebugExist() {
+                    // zh9: SideStore 已并入底部「续签」分页，应用页不再显示其图标（与 StikDebug 同为内置模块，仅保留 StikDebug 入口）
+                    if UserDefaults.stikDebugExist() {
                         HStack(spacing: 12) {
-                            if UserDefaults.sideStoreExist() {
+                            if false && UserDefaults.sideStoreExist() {
                                 Button {
                                     if LCLoopbackPolicy.isSideStoreAutoCheckEnabled {
                                         LCUtils.openSideStoreWithLoopbackCheck(delegate: self, autoRefreshAll: false)

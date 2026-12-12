@@ -42,7 +42,9 @@ final class LCAppBannerRootView: UIView {
     private func setupView() {
         isOpaque = false
         backgroundColor = .clear
-        layer.cornerRadius = 22
+        layer.cornerRadius = 24
+        layer.borderWidth = 0.5
+        layer.borderColor = UIColor.separator.withAlphaComponent(0.35).cgColor // zh9 美化：卡片描边
         layer.cornerCurve = .continuous
         clipsToBounds = true
 
@@ -57,7 +59,7 @@ final class LCAppBannerRootView: UIView {
         iconImageView.clipsToBounds = true
         iconImageView.isAccessibilityElement = false
 
-        configureLabel(nameLabel, font: .systemFont(ofSize: 16, weight: .bold))
+        configureLabel(nameLabel, font: .systemFont(ofSize: 16, weight: .semibold))
         configureLabel(versionLabel, font: .systemFont(ofSize: 12))
         configureLabel(remarkLabel, font: .systemFont(ofSize: 10))
         configureLabel(containerLabel, font: .systemFont(ofSize: 8))
@@ -157,7 +159,7 @@ final class LCAppBannerRootView: UIView {
         bit32Badge.backgroundColor = UIColor(named: "32BitBadgeColor") ?? .systemBlue
 
         visualBackgroundView.backgroundColor = dynamicColors
-            ? mainColor.withAlphaComponent(0.5)
+            ? mainColor.withAlphaComponent(0.30) // zh9 美化：动态色更柔和
             : (UIColor(named: "AppBannerBG") ?? .secondarySystemBackground)
         runControl.update(
             color: accentColor,

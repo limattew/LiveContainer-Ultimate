@@ -458,7 +458,7 @@ jobs:
             name="$1"; shift
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
             xcrun simctl launch "$UDID" "$BUNDLE_ID" "$@" || true
-            sleep 6
+            sleep 15
             xcrun simctl io "$UDID" screenshot "build/sim-shots/$name.png"
             ls -lh "build/sim-shots/$name.png"
           }

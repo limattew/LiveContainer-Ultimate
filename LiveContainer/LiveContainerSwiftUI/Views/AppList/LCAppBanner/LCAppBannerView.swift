@@ -330,11 +330,6 @@ final class LCAppBannerRunControl: UIControl {
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
     private var progress = 0.0
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        gradientLayer.frame = bounds
-    }
-
     override var intrinsicContentSize: CGSize {
         CGSize(width: 70, height: 32)
     }

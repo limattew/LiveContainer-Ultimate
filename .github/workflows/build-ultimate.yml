@@ -317,8 +317,10 @@ jobs:
           set -ex
           trap 'echo "::error::prepare failed at line $LINENO"' ERR
           (cd LiveContainer && bash .github/prepare_dependencies.sh)
-          ls LiveContainer/Dependencies/StikJIT.xcframework || true
-          echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework 2>/dev/null | tr '\n' ' ')"
+          ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
+          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done || true
+          echo "::warning::StikJIT slices: $(ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
+          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done 2>/dev/null | tr '\n' ' ')"
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
           (cd StikPairFFI && cargo build --release --target aarch64-apple-ios && cargo build --release --target aarch64-apple-ios-sim)
           rm -rf LiveContainer/Dependencies/StikPairFFI.xcframework
@@ -387,7 +389,8 @@ jobs:
           rm -rf LiveContainer/Dependencies/StikJIT.xcframework
           file /tmp/stikjit-stub/StikJIT.framework/StikJIT | while IFS= read -r l; do echo "::warning::FILE $l"; done
           xcodebuild -create-xcframework -framework /tmp/stikjit-stub/StikJIT.framework -output LiveContainer/Dependencies/StikJIT.xcframework 2>&1 | tee /tmp/xcf.log; grep -iE "error|warning" /tmp/xcf.log | head -5 | while IFS= read -r l; do echo "::error::XCF $l"; done; test -d LiveContainer/Dependencies/StikJIT.xcframework
-          ls LiveContainer/Dependencies/StikJIT.xcframework
+          ls LiveContainer/Dependencies/StikJIT.xcframework | while IFS= read -r l; do echo "::warning::XCFSLICE $l"; done
+          plutil -p LiveContainer/Dependencies/StikJIT.xcframework/Info.plist | head -40 | while IFS= read -r l; do echo "::warning::XCFPLIST $l"; done
       - name: Build for iOS Simulator
         run: |
           set -o pipefail

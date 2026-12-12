@@ -154,7 +154,7 @@ final class AltStoreSourcesViewModel: ObservableObject {
     @Published var isRefreshingAll = false
     private let defaultsKey = "LCAltStoreSourceURLs"
 
-    private let cacheDirectoryName = "AltStoreSourceCache"
+    private nonisolated let cacheDirectoryName = "AltStoreSourceCache"
     private var hasLoadedSources = false
     
     func loadSourcesIfNeeded() {

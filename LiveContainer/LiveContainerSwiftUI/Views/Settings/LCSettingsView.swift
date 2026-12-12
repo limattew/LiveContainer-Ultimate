@@ -154,7 +154,7 @@ struct LCSettingsView: View {
                     Section {
                         if LCBuiltInModulesManager.isAnimeThemeBundled {
                             Toggle(isOn: $builtInAnimeThemeEnabled) {
-                                Label("启用二次元美化界面（关掉即切回原版）", systemImage: "sparkles")
+                                Label("桌面美化主题 LCAnimeTheme（关掉即切回原版）", systemImage: "paintbrush.fill")
                             }
                             .onChange(of: builtInAnimeThemeEnabled) { newVal in
                                 LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
@@ -169,7 +169,7 @@ struct LCSettingsView: View {
                             }
                         }
                     } header: {
-                        Text("内置主题与 Mod 模块")
+                        Text("美化") // zh9: 主题/美化设置统一放设置页，不放应用列表
                     } footer: {
                         Text("本版本已原生内嵌 LCAnimeTheme 美化模块与 LCModHub Mod 工坊模块，启动第 1 帧直接进入二次元界面（无原版闪烁）。随时可关闭开关无损切回纯原版界面，或再切回二次元主题。")
                     }

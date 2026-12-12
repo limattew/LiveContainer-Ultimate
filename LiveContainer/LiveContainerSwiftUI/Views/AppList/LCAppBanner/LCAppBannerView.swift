@@ -12,6 +12,7 @@ final class LCAppBannerRootView: UIView {
     let runControl = LCAppBannerRunControl()
 
     private let visualBackgroundView = UIView()
+    private let gradientLayer = CAGradientLayer() // zh9 设计稿：蓝紫渐变
     private let iconImageView = UIImageView()
     private let nameLabel = UILabel()
     private let versionLabel = UILabel()
@@ -24,6 +25,11 @@ final class LCAppBannerRootView: UIView {
     private let nameSpacer = UIView()
     private let nameStack = UIStackView()
     private let detailStack = UIStackView()
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: Self.bannerHeight)
@@ -42,7 +48,7 @@ final class LCAppBannerRootView: UIView {
     private func setupView() {
         isOpaque = false
         backgroundColor = .clear
-        layer.cornerRadius = 24
+        layer.cornerRadius = 16 // zh9 设计稿：卡片圆角16
         layer.borderWidth = 0.5
         layer.borderColor = UIColor.separator.withAlphaComponent(0.35).cgColor // zh9 美化：卡片描边
         layer.cornerCurve = .continuous
@@ -51,10 +57,14 @@ final class LCAppBannerRootView: UIView {
         visualBackgroundView.translatesAutoresizingMaskIntoConstraints = false
         visualBackgroundView.isOpaque = false
         visualBackgroundView.isUserInteractionEnabled = false
+        gradientLayer.colors = [UIColor(red: 0.35, green: 0.45, blue: 1.0, alpha: 0.22).cgColor, UIColor(red: 0.62, green: 0.35, blue: 1.0, alpha: 0.22).cgColor]
+        gradientLayer.startPoint = CGPoint(x: 0, y: 0)
+        gradientLayer.endPoint = CGPoint(x: 1, y: 1)
+        visualBackgroundView.layer.addSublayer(gradientLayer)
 
         iconImageView.translatesAutoresizingMaskIntoConstraints = false
         iconImageView.contentMode = .scaleAspectFit
-        iconImageView.layer.cornerRadius = 16
+        iconImageView.layer.cornerRadius = 14 // zh9 设计稿：图标圆角
         iconImageView.layer.cornerCurve = .continuous
         iconImageView.clipsToBounds = true
         iconImageView.isAccessibilityElement = false
@@ -319,6 +329,11 @@ final class LCAppBannerRunControl: UIControl {
     private let titleLabel = UILabel()
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
     private var progress = 0.0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: 70, height: 32)

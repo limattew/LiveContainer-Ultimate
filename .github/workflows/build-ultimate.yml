@@ -442,7 +442,6 @@ jobs:
             CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- ARCHS=arm64 ONLY_ACTIVE_ARCH=YES EXCLUDED_ARCHS=x86_64 \
             2>&1 | tee build/sim-build.log | tail -n 60 || true
           grep -E "error:|BUILD FAILED|Signing|provisioning" build/sim-build.log | head -25 | while IFS= read -r line; do echo "::error::$line"; done
-          tail -n 30 build/sim-build.log | while IFS= read -r line; do echo "::warning::TAIL $line"; done
           find build/dd-sim/Build/Products -maxdepth 2 -name "LiveContainer.app" | grep -q . || exit 65
       - name: Boot simulator, install, screenshot x3
         run: |
@@ -482,7 +481,6 @@ jobs:
                       print('::error::FRAME', fr.get('imageIndex'), fr.get('symbol'), fr.get('sourceFile'), fr.get('sourceLine'))
           print('::error::IMAGES', [i.get('name') for i in d.get('usedImages',[])[:20]])
           " "$f" || true; done
-          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "LiveContainer"' 2>/dev/null | tail -30 | while IFS= read -r line; do echo "::warning::LOG $line"; done || true
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

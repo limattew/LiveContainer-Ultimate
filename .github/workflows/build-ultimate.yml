@@ -357,6 +357,7 @@ jobs:
           public final class DeveloperDiskImageService {
               public static let shared = DeveloperDiskImageService()
               public func downloadIfNeeded(to paths: DDIPaths, progress: @escaping (Double, String) -> Void) async throws {}
+              public func download(to paths: DDIPaths, progress: @escaping (Double, String) -> Void) async throws {}
           }
           SWIFT
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)

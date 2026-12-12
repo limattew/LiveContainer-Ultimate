@@ -413,7 +413,12 @@ jobs:
           p = pathlib.Path("LiveContainer/StikJITHeadless/StikJITHeadless.swift")
           s = p.read_text()
           stub = open("/tmp/stikjit-stub/StikJIT.swift").read().replace("public ", "")
+          for fn in ["enableJIT", "prepareDevice", "isDDIMounted", "resetCachedDDI"]:
+              stub = stub.replace("func " + fn + "(", "func stub" + fn[0].upper() + fn[1:] + "(")
+          stub = stub.replace("var isTXMPresent", "var stubIsTXMPresent")
           s = s.replace("import StikJIT", stub)
+          for fn in ["enableJIT", "prepareDevice", "isDDIMounted", "resetCachedDDI", "isTXMPresent"]:
+              s = s.replace("StikJIT." + fn, "stub" + fn[0].upper() + fn[1:])
           s = s.replace("StikJIT.", "")
           p.write_text(s)
           print("injected")

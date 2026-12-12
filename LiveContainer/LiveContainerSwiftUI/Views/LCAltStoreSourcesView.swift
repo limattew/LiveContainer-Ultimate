@@ -1262,7 +1262,7 @@ struct LCUpdatesView: View {
         let sourceApps = viewModel.sources.compactMap { $0.source }.flatMap { $0.apps }
         for model in sharedModel.apps {
             let bid = model.appInfo.bundleIdentifier()
-            let current = model.appInfo.version()
+            let current = model.appInfo.version() ?? ""
             if let match = sourceApps.first(where: { $0.bundleIdentifier == bid }),
                let latest = match.latestVersion, isNewer(latest.version, than: current) {
                 result.append((model, match))
@@ -1288,7 +1288,7 @@ struct LCUpdatesView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.app.name).bold()
-                            Text("\(item.installed.appInfo.version()) → \(item.app.latestVersion?.version ?? "")")
+                            Text("\(item.installed.appInfo.version() ?? "") → \(item.app.latestVersion?.version ?? "")")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()

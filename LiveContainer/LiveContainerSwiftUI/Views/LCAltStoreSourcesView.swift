@@ -245,7 +245,7 @@ final class AltStoreSourcesViewModel: ObservableObject {
         Task.detached(priority: .userInitiated) { [weak self] in
             var decoded: [URL: AltStoreSource] = [:]
             for url in cacheURLs {
-                if let data = await self?.cachedData(for: url),
+                if let data = self?.cachedData(for: url),
                    let cachedSource = try? AltStoreSourceLoader.decode(from: data, baseURL: url) {
                     decoded[url] = cachedSource
                 }
@@ -286,12 +286,12 @@ final class AltStoreSourcesViewModel: ObservableObject {
 }
 
 private extension AltStoreSourcesViewModel {
-    func cachedData(for url: URL) -> Data? {
+    nonisolated func cachedData(for url: URL) -> Data? {
         guard let fileURL = cacheFileURL(for: url) else { return nil }
         return try? Data(contentsOf: fileURL)
     }
     
-    func storeCache(_ data: Data, for url: URL) {
+    nonisolated func storeCache(_ data: Data, for url: URL) {
         guard let fileURL = cacheFileURL(for: url) else { return }
         do {
             try data.write(to: fileURL, options: .atomic)
@@ -300,13 +300,13 @@ private extension AltStoreSourcesViewModel {
         }
     }
     
-    func cacheFileURL(for url: URL) -> URL? {
+    nonisolated func cacheFileURL(for url: URL) -> URL? {
         guard let directory = ensureCacheDirectory() else { return nil }
         let fileName = cacheFileName(for: url)
         return directory.appendingPathComponent(fileName)
     }
     
-    func ensureCacheDirectory() -> URL? {
+    nonisolated func ensureCacheDirectory() -> URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         let directory = caches.appendingPathComponent(cacheDirectoryName, isDirectory: true)
         if !FileManager.default.fileExists(atPath: directory.path) {
@@ -319,14 +319,14 @@ private extension AltStoreSourcesViewModel {
         return directory
     }
     
-    func cacheFileName(for url: URL) -> String {
+    nonisolated func cacheFileName(for url: URL) -> String {
         let data = Data(url.absoluteString.utf8)
         let digest = SHA256.hash(data: data)
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "\(hex).json"
     }
     
-    func removeCache(for url: URL) {
+    nonisolated func removeCache(for url: URL) {
         guard let fileURL = cacheFileURL(for: url) else { return }
         do {
             try FileManager.default.removeItem(at: fileURL)

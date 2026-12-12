@@ -80,5 +80,14 @@ struct LiveContainerShortcuts: AppShortcutsProvider {
             shortTitle: "查询过期时间",
             systemImageName: "clock.badge.exclamationmark"
         )
+        AppShortcut(
+            intent: LaunchAppIntent(),
+            phrases: [
+                "用 \(.applicationName) 启动应用",
+                "\(.applicationName) 启动应用"
+            ],
+            shortTitle: "启动应用",
+            systemImageName: "play.circle"
+        )
     }
 }

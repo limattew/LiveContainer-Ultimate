@@ -354,6 +354,10 @@ jobs:
           public func enableJIT(targetPID: Int32, pairingFile: URL, ddiPaths: DDIPaths, configuration: Configuration, script: Script, forceScript: Bool, preparationProgress: (PreparationStage) -> Void, progress: (String) -> Void) throws {}
           public func isDDIMounted(pairingFile: URL, configuration: Configuration) throws -> Bool { false }
           public func resetCachedDDI(at paths: DDIPaths) throws {}
+          public final class DeveloperDiskImageService {
+              public static let shared = DeveloperDiskImageService()
+              public func downloadIfNeeded(to paths: DDIPaths, progress: @escaping (Double, String) -> Void) async throws {}
+          }
           SWIFT
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
           swiftc -emit-library -emit-module -module-name StikJIT -enable-library-evolution -language-mode 5 \
@@ -415,7 +419,7 @@ jobs:
           stub = open("/tmp/stikjit-stub/StikJIT.swift").read().replace("public ", "")
           for fn in ["enableJIT", "prepareDevice", "isDDIMounted", "resetCachedDDI"]:
               stub = stub.replace("func " + fn + "(", "func stub" + fn[0].upper() + fn[1:] + "(")
-          stub = stub.replace("var isTXMPresent", "var stubIsTXMPresent")
+          stub = stub.replace("var isTXMPresent: Bool? { nil }", "var stubIsTXMPresent: Bool? { nil }")
           s = s.replace("import StikJIT", stub)
           for fn in ["enableJIT", "prepareDevice", "isDDIMounted", "resetCachedDDI", "isTXMPresent"]:
               s = s.replace("StikJIT." + fn, "stub" + fn[0].upper() + fn[1:])

@@ -16,11 +16,17 @@ jobs:
         run: xcodegen generate
       - name: Build unsigned
         run: |
+          set -o pipefail
           xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
             -configuration Release -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build 2>&1 | tee build.log; grep -E 'error:|warning:' build.log | head -50; test ${PIPESTATUS[0]} -eq 0
+            build 2>&1 | tee build.log; grep -E 'error:|warning:' build.log | head -50; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
       - name: Package IPA
         run: |
           APP=$(find build -name "DSHApp.app" -path "*Release-iphoneos*" | head -1)

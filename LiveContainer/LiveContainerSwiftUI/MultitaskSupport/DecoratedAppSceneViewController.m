@@ -35,7 +35,15 @@
         return nil;
     }
     self.title = windowName ?: @"";
-    [self setupDecoratedView];
+    // zh13: setupDecoratedView 内取 _appSceneVC.view 时 UIKit 内部可能 insert nil 崩溃
+    // (zh12 判空挡不住, 崩在 view getter 本身), 全程 @try 兜底放弃建窗不闪退
+    @try {
+        [self setupDecoratedView];
+    } @catch (NSException *exception) {
+        NSLog(@"[zh13] setupDecoratedView exception: %@", exception);
+        [self.view removeFromSuperview];
+        return nil;
+    }
     
     if (windowName && dataUUID && self.view) { [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view]; }
     
@@ -166,18 +174,30 @@
     self.view.layer.borderWidth = _isMaximized ? 0.0 : 1.0;
     self.view.layer.borderColor = UIColor.secondarySystemBackgroundColor.CGColor;
     
-    if (_appSceneVC && _appSceneVC.view) {
+    // zh13: 先判空再在 @try 内取 view/addChild/insert, 任一步抛异常都不崩
+    UIView *appSceneView = nil;
+    @try {
+        if (_appSceneVC) appSceneView = _appSceneVC.view;
+    } @catch (NSException *exception) {
+        NSLog(@"[zh13] appSceneVC.view exception: %@", exception);
+        appSceneView = nil;
+    }
+    if (_appSceneVC && appSceneView) {
+      @try {
         [self addChildViewController:_appSceneVC];
-        [self.view insertSubview:_appSceneVC.view atIndex:0];
-        _appSceneVC.view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view insertSubview:appSceneView atIndex:0];
+        appSceneView.translatesAutoresizingMaskIntoConstraints = NO;
 
         [self updateVerticalConstraints];
-        NSLayoutConstraint *leading = [_appSceneVC.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor];
-        NSLayoutConstraint *trailing = [_appSceneVC.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor];
+        NSLayoutConstraint *leading = [appSceneView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor];
+        NSLayoutConstraint *trailing = [appSceneView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor];
         NSMutableArray *constraints = [NSMutableArray array];
         if (leading) [constraints addObject:leading];
         if (trailing) [constraints addObject:trailing];
         [NSLayoutConstraint activateConstraints:constraints];
+      } @catch (NSException *exception) {
+        NSLog(@"[zh13] addChild/insert exception: %@", exception);
+      }
     }
     
     

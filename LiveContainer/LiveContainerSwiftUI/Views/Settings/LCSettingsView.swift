@@ -132,6 +132,19 @@ struct LCSettingsView: View {
                     }
 
                     if UserDefaults.sideStoreExist() {
+                        // zh14: 设置页常驻打开 SideStore 入口(应用页已隐藏,正常启动不走多任务)
+                        Button {
+                            LCUtils.openSideStore()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label("打开 SideStore", systemImage: "storefront.fill")
+                                Text("正常启动内置 SideStore（全屏打开，不走多任务窗口）")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.vertical, 2)
+                        }
+
                         Button {
                             LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true)
                         } label: {

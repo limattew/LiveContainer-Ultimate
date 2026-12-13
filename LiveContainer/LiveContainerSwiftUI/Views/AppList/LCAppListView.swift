@@ -57,35 +57,42 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         return UIViewController()
     }
 
-    // zh16: 隐藏插件在 App 页的「主题美化」入口（设置已在 LC 设置页）
+    // zh19: 删除插件 App 页工具栏行(布局/JIT/主题),JIT 设置在 LC 设置页
     static func scheduleHideBeautifyEntry(in vc: UIViewController) {
-        for delay in [0.0, 0.3, 1.0, 2.5] {
+        for delay in [0.0, 0.3, 1.0, 2.5, 5.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
                 guard let root = vc?.viewIfLoaded else { return }
-                hideBeautifyEntry(in: root)
+                hidePluginToolbar(in: root, rootWidth: root.bounds.width)
             }
         }
     }
 
-    static func hideBeautifyEntry(in view: UIView) {
+    static func allTexts(in view: UIView) -> [String] {
+        var out: [String] = []
+        if let btn = view as? UIButton, let t = btn.currentTitle ?? btn.titleLabel?.text { out.append(t) }
+        if let lbl = view as? UILabel, let t = lbl.text { out.append(t) }
+        if let l = view.accessibilityLabel { out.append(l) }
+        for sub in view.subviews { out += allTexts(in: sub) }
+        return out
+    }
+
+    static func hidePluginToolbar(in view: UIView, rootWidth: CGFloat) {
         for sub in view.subviews {
-            var text = ""
-            if let btn = sub as? UIButton {
-                text = btn.currentTitle ?? btn.titleLabel?.text ?? ""
-            } else if let lbl = sub as? UILabel {
-                text = lbl.text ?? ""
-            }
-            let label = sub.accessibilityLabel ?? ""
-            if text.contains("主题美化") || label.contains("主题美化") {
-                // 隐藏按钮本身及其容器（若容器只装这个入口）
-                sub.isHidden = true
-                if let parent = sub.superview, parent.subviews.count <= 2,
-                   !(parent is UIWindow) {
-                    parent.isHidden = true
+            let h = sub.bounds.height, w = sub.bounds.width
+            if h >= 28, h <= 90, w >= rootWidth * 0.7 {
+                let texts = allTexts(in: sub).joined(separator: " ")
+                let hits = ["布局", "JIT", "主题"].filter { texts.contains($0) }.count
+                if hits >= 2 {
+                    sub.isHidden = true
+                    sub.alpha = 0
+                    // 折叠高度,避免留空行
+                    let c = sub.heightAnchor.constraint(equalToConstant: 0)
+                    c.priority = .required - 1
+                    c.isActive = true
+                    continue
                 }
-                continue
             }
-            hideBeautifyEntry(in: sub)
+            hidePluginToolbar(in: sub, rootWidth: rootWidth)
         }
     }
 

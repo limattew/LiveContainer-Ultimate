@@ -144,6 +144,13 @@ struct LCSettingsView: View {
                 }
 
                 Section {
+                    // zh19: JIT 设置常驻设置页(App 页工具栏已删)
+                    NavigationLink {
+                        LCLazyNavigationDestination { LCPerformanceJITCenterView() }
+                    } label: {
+                        Label("JIT 设置", systemImage: "bolt.fill")
+                    }
+
                     // zh18: App页布局风格(插件原布局/苹果桌面随时切换)
                     Picker(selection: $lcAppLayoutStyle) {
                         Text("插件原布局").tag(0)

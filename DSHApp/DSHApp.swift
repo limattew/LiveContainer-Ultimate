@@ -192,7 +192,7 @@ final class Model: ObservableObject {
 // MARK: - UI (仿 DSH 网页版：深紫黑 + 左侧栏抽屉)
 let bgColor = Color(red: 0.07, green: 0.05, blue: 0.12)
 let panelColor = Color(red: 0.13, green: 0.10, blue: 0.20)
-let accentColor = Color(red: 0.55, green: 0.45, blue: 1.0)
+let dshAccent = Color(red: 0.55, green: 0.45, blue: 1.0)
 
 struct ContentView: View {
     @StateObject var model = Model()
@@ -230,7 +230,7 @@ struct ContentView: View {
             }
             Spacer()
             Button { model.checkConnection() } label: {
-                Image(systemName: "arrow.clockwise").foregroundColor(accentColor)
+                Image(systemName: "arrow.clockwise").foregroundColor(dshAccent)
             }.disabled(model.busy)
         }
         .padding()
@@ -262,7 +262,7 @@ struct ContentView: View {
             HStack {
                 Spacer()
                 Text(line.text).foregroundColor(.white)
-                    .padding(10).background(accentColor.opacity(0.35))
+                    .padding(10).background(dshAccent.opacity(0.35))
                     .cornerRadius(14)
             }
         case .error:
@@ -292,7 +292,7 @@ struct ContentView: View {
                 else if t.hasPrefix("/窗口") { model.windows() }
                 else { model.sendCommand(t) }
             } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title).foregroundColor(accentColor)
+                Image(systemName: "arrow.up.circle.fill").font(.title).foregroundColor(dshAccent)
             }.disabled(model.busy || input.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding()
@@ -301,7 +301,7 @@ struct ContentView: View {
     var drawer: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Image(systemName: "bolt.fill").foregroundColor(accentColor)
+                Image(systemName: "bolt.fill").foregroundColor(dshAccent)
                 Text("deepseek").font(.title3.bold()).foregroundColor(.white)
                 Text("HARNESS").font(.caption).foregroundColor(.gray)
             }

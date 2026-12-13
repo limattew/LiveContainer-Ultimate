@@ -35,6 +35,12 @@
 - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID delegate:(id<AppSceneViewControllerDelegate>)delegate {
     self = [super initWithNibName:nil bundle:nil];
     self.delegate = delegate;
+    // zh11: 插件(如 LCFloatingMenu)多任务启动时可能传 nil bundleId/dataUUID, 防崩
+    if (!bundleId.length || !dataUUID.length) {
+        NSError* nilError = [NSError errorWithDomain:@"LiveContainer" code:11 userInfo:@{NSLocalizedDescriptionKey: @"缺少应用或容器标识, 已取消多任务启动"}];
+        [delegate appSceneVC:self didInitializeWithError:nilError];
+        return nil;
+    }
     self.dataUUID = dataUUID;
     self.bundleId = bundleId;
     self.scaleRatio = 1.0;
@@ -57,13 +63,12 @@
     
     NSExtensionItem *item = [NSExtensionItem new];
     NSMutableArray* bookmarks = [NSMutableArray array];
-    NSMutableDictionary *userInfo = @{
-        @"hostUrlScheme": NSUserDefaults.lcAppUrlScheme,
-        @"selected": _bundleId,
-        @"selectedContainer": _dataUUID,
-        @"bookmarks": bookmarks,
-        @"lcHomePath": NSHomeDirectory(),
-    }.mutableCopy;
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+    if (NSUserDefaults.lcAppUrlScheme) userInfo[@"hostUrlScheme"] = NSUserDefaults.lcAppUrlScheme;
+    if (_bundleId) userInfo[@"selected"] = _bundleId;
+    if (_dataUUID) userInfo[@"selectedContainer"] = _dataUUID;
+    userInfo[@"bookmarks"] = bookmarks;
+    userInfo[@"lcHomePath"] = NSHomeDirectory();
     
     NSString* launchAppUrlScheme = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
     [NSUserDefaults.lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
@@ -86,7 +91,7 @@
         }
     } else if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
         NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
-        [bookmarks addObject:bookmarkData];
+        if (bookmarkData) [bookmarks addObject:bookmarkData];
     } else {
         bool isSharedApp = false;
         NSBundle* bundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
@@ -94,12 +99,14 @@
         if (!isSharedApp) {
             NSURL *dataURL = [docURL URLByAppendingPathComponent:[NSString stringWithFormat:@"Data/Application/%@", dataUUID]];
             NSURL *tweaksURL = [docURL URLByAppendingPathComponent:@"Tweaks"];
-            [bookmarks addObject:[bundle.bundleURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
+            NSData* bundleBookmark = [bundle.bundleURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+            if (bundleBookmark) [bookmarks addObject:bundleBookmark];
             NSData* containerBookmark = [dataURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
             if(containerBookmark) {
                 [bookmarks addObject:containerBookmark];
             }
-            [bookmarks addObject:[tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
+            NSData* tweaksBookmark = [tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+            if (tweaksBookmark) [bookmarks addObject:tweaksBookmark];
         }
     }
     item.userInfo = userInfo;

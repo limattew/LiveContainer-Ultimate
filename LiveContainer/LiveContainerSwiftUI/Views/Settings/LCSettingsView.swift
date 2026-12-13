@@ -99,6 +99,8 @@ struct LCSettingsView: View {
     @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @ObservedObject private var sortManager = LCAppSortManager.shared
+    @State private var customSortPresent = false
     
     @State private var isViewAppeared = false
     @State private var pairingStatus: LCPairingFileStatus? = nil
@@ -155,6 +157,25 @@ struct LCSettingsView: View {
                 }
 
                 Section {
+                    // zh11: 应用排列方式常驻入口(应用页漏斗易被工具栏挤掉)
+                    Picker(selection: $sortManager.appSortType) {
+                        ForEach(AppSortType.allCases, id: \.self) { sortType in
+                            Label(sortType.displayName, systemImage: sortType.systemImage)
+                                .tag(sortType)
+                        }
+                    } label: {
+                        Label("应用排列方式", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                    .onChange(of: sortManager.appSortType) { newValue in
+                        if newValue == .custom { customSortPresent = true }
+                    }
+                    if sortManager.appSortType == .custom {
+                        Button {
+                            customSortPresent = true
+                        } label: {
+                            Label("管理自定义排序", systemImage: "slider.horizontal.3")
+                        }
+                    }
                     // zh10: 内置美化，不依赖插件，改完即时生效
                     VStack(alignment: .leading, spacing: 10) {
                         Label("主题色", systemImage: "paintpalette.fill")
@@ -651,6 +672,9 @@ struct LCSettingsView: View {
                 }
             }
             .navigationBarTitle("lc.tabView.settings".loc)
+            .sheet(isPresented: $customSortPresent) {
+                LCCustomSortView()
+            }
             .alert("lc.common.error".loc, isPresented: $errorShow){
             } message: {
                 Text(errorInfo)

@@ -120,6 +120,72 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 }
 
+// zh17: 苹果主屏幕式布局：4列 squircle 图标+名称、壁纸渐变、页码点、Dock
+private struct LCAppleHomeGridView: View {
+    let apps: [LCAppModel]
+    let darkModeIcon: Bool
+    let onTap: (LCAppModel) -> Void
+    @State private var page = 0
+    private let perPage = 24
+    private var pages: [[LCAppModel]] {
+        stride(from: 0, to: max(apps.count,1), by: perPage).map { Array(apps[$0..<min($0+perPage, apps.count)]) }
+    }
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red:0.13,green:0.16,blue:0.38), Color(red:0.45,green:0.20,blue:0.55), Color(red:0.85,green:0.35,blue:0.45)], startPoint:.topLeading, endPoint:.bottomTrailing)
+                .ignoresSafeArea()
+            VStack(spacing: 10) {
+                TabView(selection: $page) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { idx, pageApps in
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 4), spacing: 22) {
+                            ForEach(pageApps, id: \.self) { app in
+                                Button { onTap(app) } label: {
+                                    VStack(spacing: 5) {
+                                        IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage())
+                                            .frame(width: 60, height: 60)
+                                            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                                        Text(app.displayName)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.white)
+                                            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 22)
+                        .padding(.top, 16)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .tag(idx)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                if pages.count > 1 {
+                    HStack(spacing: 7) {
+                        ForEach(0..<pages.count, id: \.self) { i in
+                            Circle().fill(.white.opacity(i == page ? 0.95 : 0.4)).frame(width: 7, height: 7)
+                        }
+                    }
+                }
+                // Dock
+                HStack(spacing: 22) {
+                    ForEach(Array(apps.prefix(4)), id: \.self) { app in
+                        Button { onTap(app) } label: {
+                            IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage())
+                                .frame(width: 58, height: 58)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .padding(.bottom, 8)
+            }
+        }
+    }
+}
+
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
     // ipa choosing stuff
@@ -226,8 +292,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         })
                         .hidden()
 
-                        LCBuiltInAnimeLauncherView()
-                            .ignoresSafeArea()
+                        // zh17: 苹果桌面式网格（原生渲染，不再渲染插件启动器页，主题美化入口随之消失；美化设置仍在设置页）
+                        LCAppleHomeGridView(apps: filteredApps, darkModeIcon: darkModeIcon) { app in
+                            Task { try? await app.runApp() }
+                        }
                     }
                 } else {
                     ScrollView {

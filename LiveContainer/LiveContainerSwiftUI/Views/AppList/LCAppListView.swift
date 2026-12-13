@@ -389,7 +389,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         Task { await onOpenWebViewTapped() }
                     })
                 }
-                
+            }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .alert("lc.common.error".loc, isPresented: $errorShow){

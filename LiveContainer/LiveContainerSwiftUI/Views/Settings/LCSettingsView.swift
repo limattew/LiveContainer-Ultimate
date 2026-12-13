@@ -263,6 +263,12 @@ struct LCSettingsView: View {
                             LCBuiltInModulesManager.isAnimeThemeEnabled = newVal
                         }
                     }
+                        // zh15: LCAnimeTheme 全部设置进 LC 设置页
+                        NavigationLink {
+                            LCLazyNavigationDestination { LCATAllSettingsView() }
+                        } label: {
+                            Label("LCAnimeTheme 全部设置（9 组）", systemImage: "slider.horizontal.3")
+                        }
                     if LCBuiltInModulesManager.isModHubBundled {
                         Toggle(isOn: $builtInModHubEnabled) {
                             Label("启用 Mod 工坊悬浮球（LCModHub）", systemImage: "puzzlepiece.extension.fill")
@@ -1043,6 +1049,228 @@ struct LCSettingsView: View {
                 onSideStoreCertificateCallback(certificateData: certData, password: password)
                 
             }
+        }
+    }
+}
+
+
+// MARK: - zh15 LCAnimeTheme 全部设置进 LC 设置页
+// 通过运行时反射直连插件 LCATSettingsStore 改值 + saveAndNotify，即时生效并落盘 settings.json
+import UniformTypeIdentifiers
+
+final class LCATSettingsBridge: ObservableObject {
+    @Published var tick = 0
+    var store: NSObject? {
+        _ = LCBuiltInModulesManager.loadAnimeThemeIfNeeded()
+        guard let cls = NSClassFromString("LCATSettingsStore") as? NSObject.Type,
+              cls.responds(to: Selector(("shared"))) else { return nil }
+        return cls.perform(Selector(("shared")))?.takeUnretainedValue() as? NSObject
+    }
+    var available: Bool { store != nil }
+    func bool(_ k: String, _ d: Bool = false) -> Bool { (store?.value(forKey: k) as? NSNumber)?.boolValue ?? d }
+    func int(_ k: String, _ d: Int = 0) -> Int { (store?.value(forKey: k) as? NSNumber)?.intValue ?? d }
+    func double(_ k: String, _ d: Double = 0) -> Double { (store?.value(forKey: k) as? NSNumber)?.doubleValue ?? d }
+    func string(_ k: String) -> String { (store?.value(forKey: k) as? String) ?? "" }
+    func array(_ k: String) -> [String] { (store?.value(forKey: k) as? [String]) ?? [] }
+    func set(_ k: String, _ v: Any?) {
+        guard let s = store else { return }
+        s.setValue(v, forKey: k)
+        if s.responds(to: Selector(("saveAndNotify"))) { _ = s.perform(Selector(("saveAndNotify"))) }
+        tick += 1
+    }
+    func call(_ sel: String) {
+        guard let s = store, s.responds(to: Selector((sel))) else { return }
+        _ = s.perform(Selector((sel))); tick += 1
+    }
+    func applyPreset(_ id: String) {
+        guard let s = store, s.responds(to: Selector(("applyPresetWithId:"))) else { return }
+        _ = s.perform(Selector(("applyPresetWithId:")), with: id); tick += 1
+    }
+    // 媒体导入：拷进 ApplicationSupport/LCAnimeTheme/<subdir>/ 并写相对路径
+    func importMedia(url: URL, subdir: String, key: String?, appendKey: String?) {
+        let fm = FileManager.default
+        guard let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let dir = base.appendingPathComponent("LCAnimeTheme/\(subdir)", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let name = "\(Int(Date().timeIntervalSince1970))_\(url.lastPathComponent)"
+        let dest = dir.appendingPathComponent(name)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        try? fm.removeItem(at: dest)
+        guard (try? fm.copyItem(at: url, to: dest)) != nil else { return }
+        let rel = "\(subdir)/\(name)"
+        if let key { set(key, rel) }
+        if let appendKey { set(appendKey, array(appendKey) + [rel]) }
+    }
+}
+
+struct LCATAllSettingsView: View {
+    @StateObject private var b = LCATSettingsBridge()
+    @State private var importTarget: (subdir: String, key: String?, appendKey: String?)? = nil
+    @State private var showImporter = false
+    @State private var confirmReset = false
+
+    private func toggle(_ label: String, _ key: String, _ def: Bool = false) -> some View {
+        Toggle(label, isOn: Binding(get: { b.bool(key, def) }, set: { b.set(key, NSNumber(value: $0)) }))
+    }
+    private func slider(_ label: String, _ key: String, _ range: ClosedRange<Double>, _ def: Double, _ fmt: String = "%.2f") -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(label); Spacer(); Text(String(format: fmt, b.double(key, def))).foregroundColor(.secondary) }
+            Slider(value: Binding(get: { b.double(key, def) }, set: { b.set(key, NSNumber(value: $0)) }), in: range)
+        }
+    }
+    private func intSlider(_ label: String, _ key: String, _ range: ClosedRange<Double>, _ def: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(label); Spacer(); Text("\(b.int(key, def))").foregroundColor(.secondary) }
+            Slider(value: Binding(get: { Double(b.int(key, def)) }, set: { b.set(key, NSNumber(value: Int($0.rounded()))) }), in: range, step: 1)
+        }
+    }
+    private func picker(_ label: String, _ key: String, _ def: Int, _ options: [(Int, String)]) -> some View {
+        Picker(label, selection: Binding(get: { b.int(key, def) }, set: { b.set(key, NSNumber(value: $0)) })) {
+            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+        }
+    }
+    private func hexField(_ label: String, _ key: String) -> some View {
+        HStack {
+            Text(label); Spacer()
+            TextField("跟随预设 #RRGGBB", text: Binding(
+                get: { b.string(key) },
+                set: { b.set(key, $0.isEmpty ? nil : $0) }))
+                .multilineTextAlignment(.trailing).autocorrectionDisabled()
+        }
+    }
+    private func importButton(_ label: String, subdir: String, key: String? = nil, appendKey: String? = nil) -> some View {
+        Button(label) { importTarget = (subdir, key, appendKey); showImporter = true }
+    }
+
+    var body: some View {
+        Form {
+            if !b.available {
+                Section { Text("LCAnimeTheme 未加载：先在设置「美化」区打开桌面美化主题开关，再回来调。").foregroundColor(.secondary) }
+            }
+            Section("① 内置主题") {
+                Picker("切换主题", selection: Binding(get: { b.string("activePresetId") }, set: { b.applyPreset($0) })) {
+                    Text("乐奈·抹茶").tag("rana_matcha"); Text("樱梦").tag("sakura_dream")
+                    Text("星海").tag("star_sea"); Text("月辉").tag("moon_glow")
+                    Text("冰璃").tag("ice_crystal"); Text("绯夜").tag("crimson_night")
+                    Text("翡翠").tag("emerald_forest"); Text("晨曦").tag("morning_dawn")
+                    Text("幻蝶").tag("phantom_butterfly")
+                }
+                hexField("全局主题主色", "customPrimaryColorHex")
+                hexField("文字颜色", "customTextColorHex")
+                hexField("卡片边框颜色", "customCardBorderColorHex")
+                toggle("要乐奈元素装饰", "ranaDecorationsEnabled")
+            }
+            Section("② 背景与视差") {
+                importButton("导入竖屏背景图/GIF/MP4", subdir: "Backgrounds", key: "portraitBackgroundPath")
+                importButton("导入横屏独立背景", subdir: "Backgrounds", key: "landscapeBackgroundPath")
+                slider("背景模糊", "backgroundBlur", 0...1, 0)
+                slider("背景亮度", "backgroundBrightness", -0.5...0.5, 0)
+                slider("背景透明度", "backgroundOpacity", 0...1, 0.88)
+                slider("背景缩放", "backgroundScale", 1...2.5, 1)
+                slider("水平偏移", "backgroundOffsetX", -0.5...0.5, 0)
+                slider("垂直偏移", "backgroundOffsetY", -0.5...0.5, 0)
+                picker("裁剪模式", "backgroundCropMode", 0, [(0, "铺满裁剪"), (1, "完整适应"), (2, "自由偏移")])
+                toggle("视差+陀螺仪", "parallaxEnabled")
+                Button("清除自定义背景", role: .destructive) {
+                    b.set("portraitBackgroundPath", nil); b.set("landscapeBackgroundPath", nil)
+                }
+            }
+            Section("③ 布局、图标与字体") {
+                picker("布局模式", "layoutMode", 1, [(0, "原版列表"), (1, "iOS 桌面网格"), (2, "二次元卡片"), (3, "横向封面"), (4, "大型海报"), (5, "极简图标")])
+                intSlider("每行列数", "columnsPerRow", 2...6, 4)
+                slider("图标大小 pt", "iconSize", 40...96, 58, "%.0f")
+                slider("图标间距 pt", "itemSpacing", 4...28, 14, "%.0f")
+                slider("图标圆角（0=自动）", "iconCornerRadius", 0...48, 0, "%.0f")
+                toggle("图标描边", "iconBorderEnabled")
+                toggle("图标发光", "iconGlowEnabled")
+                slider("卡片透明度", "cardOpacity", 0.12...1, 0.78)
+                toggle("显示应用名称", "showAppNames", true)
+                Picker("字体", selection: Binding(get: { b.string("fontStyleKey") }, set: { b.set("fontStyleKey", $0) })) {
+                    Text("圆体 Rounded").tag("rounded"); Text("系统").tag("system")
+                    Text("衬线").tag("serif"); Text("自定义导入").tag("custom")
+                }
+                importButton("导入字体 TTF/OTF", subdir: "Fonts", key: "customFontPath")
+                slider("字号 pt", "fontSize", 10...20, 13, "%.0f")
+                toggle("JIT 状态标记", "showJITBadge", true)
+                toggle("选中游戏自动换背景与主题色", "autoSwitchThemePerGame")
+                toggle("横屏自动主机模式", "autoLandscapeConsoleMode", true)
+                picker("排序方式", "sortMode", 0, [(0, "自定义"), (1, "最近游玩"), (2, "游玩最多"), (3, "名称")])
+                toggle("分类筛选栏", "showCategoryBar", true)
+                toggle("图标封面自动取色", "autoGameAccentColor")
+                toggle("轻点先开详情页", "openDetailOnTap")
+            }
+            Section("④ 液态玻璃与样式") {
+                toggle("液态玻璃", "liquidGlassEnabled")
+                toggle("优先 iOS 26/27 原生玻璃", "preferNativeLiquidGlass")
+                slider("玻璃强度", "glassIntensity", 0.1...1, 0.35)
+                picker("导航栏样式", "navBarStyle", 1, [(0, "玻璃"), (1, "悬浮胶囊"), (2, "紧凑"), (3, "标准")])
+                picker("按钮样式", "buttonStyle", 3, [(0, "液态胶囊"), (1, "二次元描边"), (2, "柔和粉彩"), (3, "极简无框")])
+                picker("弹窗样式", "popupStyle", 2, [(0, "液态玻璃"), (1, "深色磨砂"), (2, "浅色清透"), (3, "二次元边框")])
+                toggle("全局导航/标签栏美化", "applyGlobalBarTheming", true)
+                toggle("美化其他页面（源/模块/设置）", "beautifyOtherPages", true)
+                toggle("底部状态小胶囊（存储/证书）", "showStatusPill")
+            }
+            Section("⑤ 粒子、动画与触觉") {
+                toggle("粒子特效", "particlesEnabled")
+                picker("粒子类型", "particleType", 0, [(0, "关闭"), (1, "抹茶猫爪"), (2, "樱花"), (3, "星光"), (4, "月辉"), (5, "雪花"), (6, "彼岸花"), (7, "翡翠光点"), (8, "晨曦暖光"), (9, "幻蝶")])
+                intSlider("粒子数量", "particleDensity", 4...80, 14)
+                slider("粒子速度", "particleSpeed", 0.3...2, 0.75)
+                toggle("动画总开关", "animationsEnabled", true)
+                slider("动画速度", "animationSpeed", 0.5...2, 1)
+                toggle("卡片选中放大", "animCardScaleEnabled")
+                toggle("图标弹性反馈", "animIconBounceEnabled")
+                toggle("背景交叉淡入", "animBgCrossfadeEnabled")
+                toggle("启动过渡光效", "animLaunchFlashEnabled")
+                toggle("菜单玻璃", "animMenuGlassEnabled")
+                toggle("按钮光效", "animButtonGlowEnabled")
+                slider("触觉强度", "hapticStrength", 0...1, 0.55)
+            }
+            Section("⑥ 看板娘") {
+                toggle("启用看板娘", "mascotEnabled")
+                importButton("导入透明 PNG 立绘", subdir: "Mascot", key: "mascotImagePath")
+                slider("位置 X", "mascotPosX", 0...1, 0.82)
+                slider("位置 Y", "mascotPosY", 0...1, 0.76)
+                slider("缩放", "mascotScale", 0.35...1.8, 0.9)
+                slider("透明度", "mascotOpacity", 0.1...1, 0.95)
+                toggle("显示在图标上层", "mascotAboveApps")
+                toggle("呼吸动画", "mascotBreathingEnabled")
+                importButton("导入语音", subdir: "Mascot/Voices", appendKey: "mascotVoiceFiles")
+                Text("语音 \(b.array("mascotVoiceFiles").count) 条 · 台词 \(b.array("mascotDialogues").count) 条（台词/分时段问候在插件原设置页编辑）")
+                    .font(.caption).foregroundColor(.secondary)
+                importButton("导入 Live2D HTML（实验性）", subdir: "Mascot", key: "mascotLive2DHTMLPath")
+            }
+            Section("⑦ 背景音乐") {
+                toggle("启用 BGM", "bgmEnabled")
+                importButton("导入音乐 MP3/AAC/WAV/M4A", subdir: "BGM", appendKey: "bgmTrackFiles")
+                Text("歌单 \(b.array("bgmTrackFiles").count) 首").font(.caption).foregroundColor(.secondary)
+                slider("音量", "bgmVolume", 0...1, 0.45)
+                toggle("单曲循环", "bgmSingleLoop", true)
+                toggle("随机播放", "bgmShuffle")
+                toggle("淡入淡出", "bgmFadeEnabled", true)
+                toggle("悬浮迷你控制器", "showMiniBGMController")
+                Button("清空歌单", role: .destructive) { b.set("bgmTrackFiles", [String]()) }
+            }
+            Section("⑧ 主题包与备份") {
+                Text("导入/导出 .lctheme 主题包与 .lcbackup 游戏外观备份在插件原设置页操作（主题主界面「主题美化」按钮）；其余全部设置都在本页。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Section("⑨ 性能与维护") {
+                toggle("低功耗模式", "lowPowerMode")
+                toggle("极简零动画", "ultraMinimalMode")
+                toggle("蓝牙手柄操控", "gameControllerEnabled", true)
+                Button("恢复默认设置（保留自定义排序）", role: .destructive) { confirmReset = true }
+            }
+        }
+        .navigationTitle("LCAnimeTheme 全部设置")
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item]) { result in
+            if case .success(let url) = result, let t = importTarget {
+                b.importMedia(url: url, subdir: t.subdir, key: t.key, appendKey: t.appendKey)
+            }
+        }
+        .alert("恢复默认设置？", isPresented: $confirmReset) {
+            Button("取消", role: .cancel) {}
+            Button("恢复", role: .destructive) { b.call("resetToDefaults") }
         }
     }
 }

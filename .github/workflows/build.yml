@@ -1,0 +1,45 @@
+name: build-dsh-ios
+on:
+  push:
+    branches: [dsh-ios]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build unsigned
+        run: |
+          xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build
+      - name: Package IPA
+        run: |
+          APP=$(find build -name "DSHApp.app" -path "*Release-iphoneos*" | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r DSHApp-unsigned.ipa Payload
+          ls -lh DSHApp-unsigned.ipa
+          shasum -a 256 DSHApp-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DSHApp-unsigned
+          path: DSHApp-unsigned.ipa
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create dsh-ios-v1.0 DSHApp-unsigned.ipa \
+            --title "DSH连接台 iOS v1.0（未签名）" \
+            --notes "未签名 IPA：LiveContainer 导入或 SideStore 签名安装。" \
+            || gh release upload dsh-ios-v1.0 DSHApp-unsigned.ipa --clobber

@@ -1,0 +1,27 @@
+name: DSHApp
+options:
+  bundleIdPrefix: com.limattew
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  DSHApp:
+    type: application
+    platform: iOS
+    sources: [DSHApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.limattew.dshapp
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UILaunchStoryboardName: ""
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        CODE_SIGNING_ALLOWED: NO
+    info:
+      path: DSHApp/Info.plist
+      properties:
+        CFBundleDisplayName: DSH连接台
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: false

@@ -28,10 +28,16 @@
     _scaleRatio = 1.0;
     _isMaximized = [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
     _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self];
-    self.title = windowName;
+    if (!_appSceneVC) {
+        // zh12: bundleId/dataUUID 为 nil 时 AppSceneVC 返回 nil，
+        // 继续 setup 会 addChildViewController:nil / insertSubview:nil 崩溃，直接放弃建窗
+        [self.view removeFromSuperview];
+        return nil;
+    }
+    self.title = windowName ?: @"";
     [self setupDecoratedView];
     
-    [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view];
+    if (windowName && dataUUID && self.view) { [MultitaskDockManager.shared addRunningApp:windowName appUUID:dataUUID view:self.view]; }
     
     NSArray *menuItems = @[
         [UIAction actionWithTitle:@"lc.multitask.copyPid".loc image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction * _Nonnull action) {
@@ -114,7 +120,7 @@
     // Navigation bar
     UINavigationBar *navigationBar = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, self.view.frame.size.width, navBarHeight)];
     navigationBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    UINavigationItem *navigationItem = [[UINavigationItem alloc] initWithTitle:self.title];
+    UINavigationItem *navigationItem = [[UINavigationItem alloc] initWithTitle:self.title ?: @""];
     navigationBar.items = @[navigationItem];
     
     self.view.axis = UILayoutConstraintAxisVertical;
@@ -160,15 +166,19 @@
     self.view.layer.borderWidth = _isMaximized ? 0.0 : 1.0;
     self.view.layer.borderColor = UIColor.secondarySystemBackgroundColor.CGColor;
     
-    [self addChildViewController:_appSceneVC];
-    [self.view insertSubview:_appSceneVC.view atIndex:0];
-    _appSceneVC.view.translatesAutoresizingMaskIntoConstraints = NO;
-    
-    [self updateVerticalConstraints];
-    [NSLayoutConstraint activateConstraints:@[
-        [_appSceneVC.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_appSceneVC.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
-    ]];
+    if (_appSceneVC && _appSceneVC.view) {
+        [self addChildViewController:_appSceneVC];
+        [self.view insertSubview:_appSceneVC.view atIndex:0];
+        _appSceneVC.view.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [self updateVerticalConstraints];
+        NSLayoutConstraint *leading = [_appSceneVC.view.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor];
+        NSLayoutConstraint *trailing = [_appSceneVC.view.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor];
+        NSMutableArray *constraints = [NSMutableArray array];
+        if (leading) [constraints addObject:leading];
+        if (trailing) [constraints addObject:trailing];
+        [NSLayoutConstraint activateConstraints:constraints];
+    }
     
     
     NSUserDefaults *defaults = NSUserDefaults.lcSharedDefaults;
@@ -505,7 +515,8 @@
             }];
         }
         
-        [NSLayoutConstraint deactivateConstraints:self.activatedVerticalConstraints];
+        [NSLayoutConstraint deactivateConstraints:self.activatedVerticalConstraints ?: @[]];
+        if (!self.appSceneVC.view || !self.navigationBar) { self.activatedVerticalConstraints = @[]; return; }
         if(bottomWindowBar) {
             self.activatedVerticalConstraints = @[
                 [self.appSceneVC.view.topAnchor constraintEqualToAnchor:self.view.topAnchor],

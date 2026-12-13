@@ -168,19 +168,6 @@ private struct LCAppleHomeGridView: View {
                         }
                     }
                 }
-                // Dock
-                HStack(spacing: 22) {
-                    ForEach(Array(apps.prefix(4)), id: \.self) { app in
-                        Button { onTap(app) } label: {
-                            IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage())
-                                .frame(width: 58, height: 58)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-                .padding(.bottom, 8)
             }
         }
     }
@@ -188,6 +175,7 @@ private struct LCAppleHomeGridView: View {
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
+    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0 // zh18: 0=插件原布局 1=苹果桌面
     // ipa choosing stuff
     @State var choosingIPA = false
     @State var errorShow = false
@@ -292,9 +280,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         })
                         .hidden()
 
-                        // zh17: 苹果桌面式网格（原生渲染，不再渲染插件启动器页，主题美化入口随之消失；美化设置仍在设置页）
-                        LCAppleHomeGridView(apps: filteredApps, darkModeIcon: darkModeIcon) { app in
-                            Task { try? await app.runApp() }
+                        // zh18: 插件原布局恢复，苹果桌面作可切换选项(设置页美化区切换)
+                        if lcAppLayoutStyle == 1 {
+                            LCAppleHomeGridView(apps: filteredApps, darkModeIcon: darkModeIcon) { app in
+                                Task { try? await app.runApp() }
+                            }
+                        } else {
+                            LCBuiltInAnimeLauncherView()
+                                .ignoresSafeArea()
                         }
                     }
                 } else {

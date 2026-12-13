@@ -100,6 +100,7 @@ struct LCSettingsView: View {
     
     @EnvironmentObject private var sharedModel : SharedModel
     @ObservedObject private var sortManager = LCAppSortManager.shared
+    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0
     @State private var customSortPresent = false
     
     @State private var isViewAppeared = false
@@ -131,33 +132,6 @@ struct LCSettingsView: View {
                         .padding(.vertical, 2)
                     }
 
-                    if UserDefaults.sideStoreExist() {
-                        // zh14: 设置页常驻打开 SideStore 入口(应用页已隐藏,正常启动不走多任务)
-                        Button {
-                            LCUtils.openSideStore()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Label("打开 SideStore", systemImage: "storefront.fill")
-                                Text("正常启动内置 SideStore（全屏打开，不走多任务窗口）")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.vertical, 2)
-                        }
-
-                        Button {
-                            LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: true)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Label("一键检测回环并刷新 SideStore", systemImage: "arrow.triangle.2.circlepath.circle.fill")
-                                Text("只走小火箭 10.7.0.1 回环刷新，不唤起任何 VPN App；回环不通只提示开小火箭")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
                     NavigationLink {
                         LCLazyNavigationDestination {
                             LCLoopbackProxyGuideView()
@@ -170,6 +144,14 @@ struct LCSettingsView: View {
                 }
 
                 Section {
+                    // zh18: App页布局风格(插件原布局/苹果桌面随时切换)
+                    Picker(selection: $lcAppLayoutStyle) {
+                        Text("插件原布局").tag(0)
+                        Text("苹果桌面").tag(1)
+                    } label: {
+                        Label("App 页布局风格", systemImage: "square.grid.2x2")
+                    }
+
                     // zh11: 应用排列方式常驻入口(应用页漏斗易被工具栏挤掉)
                     Picker(selection: $sortManager.appSortType) {
                         ForEach(AppSortType.allCases, id: \.self) { sortType in

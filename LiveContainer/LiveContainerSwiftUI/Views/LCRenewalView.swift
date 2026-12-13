@@ -78,10 +78,8 @@ struct LCRenewalView: View {
                         Label("一键续签全部（Refresh All Apps）", systemImage: "arrow.triangle.2.circlepath.circle.fill")
                     }
                     Button {
-                        LCUtils.openSideStoreWithLoopbackCheck(autoRefreshAll: false) { msg in
-                            statusMessage = msg
-                            showStatus = true
-                        }
+                        // zh18: 直接全屏打开,不走回环/多任务窗口(此前打不开)
+                        LCUtils.openSideStore()
                     } label: {
                         Label("打开内置 SideStore", systemImage: "wrench.and.screwdriver")
                     }

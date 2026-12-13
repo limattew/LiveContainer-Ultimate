@@ -50,12 +50,47 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.lastIsSearching = isSearching
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
-            return cls.init()
+            let vc = cls.init()
+            Self.scheduleHideBeautifyEntry(in: vc)
+            return vc
         }
         return UIViewController()
     }
 
+    // zh16: 隐藏插件在 App 页的「主题美化」入口（设置已在 LC 设置页）
+    static func scheduleHideBeautifyEntry(in vc: UIViewController) {
+        for delay in [0.0, 0.3, 1.0, 2.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
+                guard let root = vc?.viewIfLoaded else { return }
+                hideBeautifyEntry(in: root)
+            }
+        }
+    }
+
+    static func hideBeautifyEntry(in view: UIView) {
+        for sub in view.subviews {
+            var text = ""
+            if let btn = sub as? UIButton {
+                text = btn.currentTitle ?? btn.titleLabel?.text ?? ""
+            } else if let lbl = sub as? UILabel {
+                text = lbl.text ?? ""
+            }
+            let label = sub.accessibilityLabel ?? ""
+            if text.contains("主题美化") || label.contains("主题美化") {
+                // 隐藏按钮本身及其容器（若容器只装这个入口）
+                sub.isHidden = true
+                if let parent = sub.superview, parent.subviews.count <= 2,
+                   !(parent is UIWindow) {
+                    parent.isHidden = true
+                }
+                continue
+            }
+            hideBeautifyEntry(in: sub)
+        }
+    }
+
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        Self.scheduleHideBeautifyEntry(in: uiViewController)
         if context.coordinator.lastIsSearching != isSearching {
             context.coordinator.lastIsSearching = isSearching
             let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")

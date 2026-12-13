@@ -20,7 +20,7 @@ jobs:
             -configuration Release -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build
+            build 2>&1 | tee build.log; grep -E 'error:|warning:' build.log | head -50; test ${PIPESTATUS[0]} -eq 0
       - name: Package IPA
         run: |
           APP=$(find build -name "DSHApp.app" -path "*Release-iphoneos*" | head -1)

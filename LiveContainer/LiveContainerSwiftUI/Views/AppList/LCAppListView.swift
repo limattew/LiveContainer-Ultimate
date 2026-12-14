@@ -894,7 +894,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
             // zh20: 一键全部更新时自动选覆盖,不逐个弹窗
             let autoChosen = autoReplaceInstall ? self.installOptions.first(where: { $0.isReplace }) : nil
-            guard let installOptionChosen = autoChosen ?? await installReplaceAlert.open() else {
+            let chosenOption: AppReplaceOption?
+            if let autoChosen { chosenOption = autoChosen } else { chosenOption = await installReplaceAlert.open() }
+            guard let installOptionChosen = chosenOption else {
                 // user cancelled
                 self.installprogressVisible = false
                 try fm.removeItem(at: payloadPath)

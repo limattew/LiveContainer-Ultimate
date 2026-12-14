@@ -50,6 +50,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.lastIsSearching = isSearching
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
+            Self.neutralizePluginToolbarLayout(cls)
             let vc = cls.init()
             Self.scheduleRemovePluginToolbar(in: vc)
             return vc
@@ -57,11 +58,32 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         return UIViewController()
     }
 
-    // zh20: 真删除插件 App 页工具栏行(布局/JIT/主题)——removeFromSuperview,不是隐藏
+    // zh21: zh20 只 removeFromSuperview 不够——插件在 layout 时(layoutHeaderButtons)
+    // 会把 headerGlassBar 重新 addSubview 回来,所以工具栏还在。
+    // 先把插件重排工具栏的两个方法换成空实现,再按属性名直接移除 headerGlassBar。
+    private static var toolbarLayoutNeutralized = false
+    static func neutralizePluginToolbarLayout(_ cls: AnyClass) {
+        guard !toolbarLayoutNeutralized else { return }
+        toolbarLayoutNeutralized = true
+        for name in ["layoutHeaderButtons", "updateHeaderEditingButtonsVisibility"] {
+            let sel = NSSelectorFromString(name)
+            guard let method = class_getInstanceMethod(cls, sel) else { continue }
+            let block: @convention(block) (AnyObject) -> Void = { _ in }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
+    }
+
+    // zh21: 真删除插件 App 页工具栏行(布局/JIT/主题)
     static func scheduleRemovePluginToolbar(in vc: UIViewController) {
-        for delay in [0.0, 0.3, 1.0, 2.5, 5.0] {
+        for delay in [0.0, 0.1, 0.3, 1.0, 2.5, 5.0, 8.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
-                guard let root = vc?.viewIfLoaded else { return }
+                guard let vc, let root = vc.viewIfLoaded else { return }
+                // 按插件属性名直接拿工具栏视图移除,并置空引用防复活
+                if vc.responds(to: NSSelectorFromString("headerGlassBar")),
+                   let bar = vc.value(forKey: "headerGlassBar") as? UIView {
+                    bar.removeFromSuperview()
+                    vc.setValue(nil, forKey: "headerGlassBar")
+                }
                 removePluginToolbar(in: root, rootWidth: root.bounds.width)
             }
         }
@@ -79,11 +101,11 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     static func removePluginToolbar(in view: UIView, rootWidth: CGFloat) {
         for sub in view.subviews {
             let h = sub.bounds.height, w = sub.bounds.width
-            if h >= 28, h <= 90, w >= rootWidth * 0.7 {
+            if h >= 24, h <= 140, w >= rootWidth * 0.55 {
                 let texts = allTexts(in: sub).joined(separator: " ")
                 let hits = ["布局", "JIT", "主题"].filter { texts.contains($0) }.count
                 if hits >= 2 {
-                    // zh20: 从视图层级彻底移除,不留隐藏视图/空行
+                    // zh21: 从视图层级彻底移除,不留隐藏视图/空行
                     sub.removeFromSuperview()
                     continue
                 }

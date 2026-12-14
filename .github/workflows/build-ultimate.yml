@@ -304,6 +304,7 @@ jobs:
 
   simulator-verify:
     name: Simulator Screenshot Verify (zh10)
+    if: false # zh20: xcode-27 runner 紧缺,停模拟器 job 只保主编译
     runs-on: xcode-27
     steps:
       - name: Checkout repository

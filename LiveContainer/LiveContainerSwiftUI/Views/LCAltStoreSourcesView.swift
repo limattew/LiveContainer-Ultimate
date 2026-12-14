@@ -539,7 +539,7 @@ struct LCSourcesView: View {
                 if selectedSection == 1 {
                     LCPluginLibraryView()
                 } else if selectedSection == 2 {
-                    LCUpdatesView(viewModel: viewModel, onInstall: install(app:))
+                    LCUpdatesView(viewModel: viewModel, onInstall: install(app:), onUpdateAll: installAll(apps:))
                 } else {
             Group {
                 if viewModel.sources.isEmpty {
@@ -748,6 +748,17 @@ struct LCSourcesView: View {
 
     }
     
+    // zh20: 一键全部更新——全部入队逐个装,自动覆盖
+    @MainActor
+    private func installAll(apps: [AltStoreSourceApp]) {
+        let urls = apps.compactMap { $0.latestVersion?.downloadURL }
+        guard !urls.isEmpty else { return }
+        withAnimation { DataManager.shared.model.selectedTab = .apps }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["urls": urls])
+        }
+    }
+
     private func toggleExpansion(for id: URL) {
         withAnimation(.easeInOut) {
             if expandedSources.contains(id) {
@@ -1330,6 +1341,7 @@ struct LCPluginLibraryView: View {
 struct LCUpdatesView: View {
     @ObservedObject var viewModel: AltStoreSourcesViewModel
     let onInstall: (AltStoreSourceApp) -> Void
+    let onUpdateAll: ([AltStoreSourceApp]) -> Void // zh20 一键全部更新
     @EnvironmentObject private var sharedModel: SharedModel
 
     private func isNewer(_ a: String, than b: String) -> Bool {
@@ -1367,7 +1379,18 @@ struct LCUpdatesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List { ForEach(updates, id: \.app.id) { item in
+                List {
+                    Section {
+                        Button {
+                            onUpdateAll(updates.map { $0.app })
+                        } label: {
+                            Label("一键全部更新（\(updates.count) 个）", systemImage: "arrow.down.circle.fill")
+                                .font(.headline)
+                        }
+                    } footer: {
+                        Text("逐个下载安装并自动覆盖旧版，装的过程中不用逐个点。")
+                    }
+                    ForEach(updates, id: \.app.id) { item in
                     HStack(spacing: 12) {
                         SourceIconView(url: item.app.iconURL)
                             .frame(width: 44, height: 44)

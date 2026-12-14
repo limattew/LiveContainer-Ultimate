@@ -151,14 +151,7 @@ struct LCSettingsView: View {
                         Label("JIT 设置", systemImage: "bolt.fill")
                     }
 
-                    // zh18: App页布局风格(插件原布局/苹果桌面随时切换)
-                    Picker(selection: $lcAppLayoutStyle) {
-                        Text("插件原布局").tag(0)
-                        Text("苹果桌面").tag(1)
-                    } label: {
-                        Label("App 页布局风格", systemImage: "square.grid.2x2")
-                    }
-
+                    // zh20: 苹果桌面开关已移入插件设置(LCAnimeTheme 全部设置顶部),此处不再单独放
                     // zh11: 应用排列方式常驻入口(应用页漏斗易被工具栏挤掉)
                     Picker(selection: $sortManager.appSortType) {
                         ForEach(AppSortType.allCases, id: \.self) { sortType in
@@ -256,7 +249,7 @@ struct LCSettingsView: View {
                         NavigationLink {
                             LCLazyNavigationDestination { LCATAllSettingsView() }
                         } label: {
-                            Label("LCAnimeTheme 全部设置（9 组）", systemImage: "slider.horizontal.3")
+                            Label("插件设置（苹果桌面 / LCAnimeTheme 全部设置）", systemImage: "slider.horizontal.3")
                         }
                     if LCBuiltInModulesManager.isModHubBundled {
                         Toggle(isOn: $builtInModHubEnabled) {
@@ -1094,6 +1087,7 @@ final class LCATSettingsBridge: ObservableObject {
 }
 
 struct LCATAllSettingsView: View {
+    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0 // zh20: 苹果桌面开关放插件设置里
     @StateObject private var b = LCATSettingsBridge()
     @State private var importTarget: (subdir: String, key: String?, appendKey: String?)? = nil
     @State private var showImporter = false
@@ -1134,6 +1128,13 @@ struct LCATAllSettingsView: View {
 
     var body: some View {
         Form {
+            Section("苹果桌面") {
+                Toggle(isOn: Binding(get: { lcAppLayoutStyle == 1 }, set: { lcAppLayoutStyle = $0 ? 1 : 0 })) {
+                    Label("苹果桌面布局", systemImage: "square.grid.2x2")
+                }
+                Text("开 = 苹果主屏幕式网格；关 = 插件原布局。改完回 App 页即生效。")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             if !b.available {
                 Section { Text("LCAnimeTheme 未加载：先在设置「美化」区打开桌面美化主题开关，再回来调。").foregroundColor(.secondary) }
             }

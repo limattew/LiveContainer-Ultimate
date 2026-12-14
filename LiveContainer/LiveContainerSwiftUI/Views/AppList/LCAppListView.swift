@@ -51,18 +51,18 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         context.coordinator.lastIsSearching = isSearching
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
             let vc = cls.init()
-            Self.scheduleHideBeautifyEntry(in: vc)
+            Self.scheduleRemovePluginToolbar(in: vc)
             return vc
         }
         return UIViewController()
     }
 
-    // zh19: 删除插件 App 页工具栏行(布局/JIT/主题),JIT 设置在 LC 设置页
-    static func scheduleHideBeautifyEntry(in vc: UIViewController) {
+    // zh20: 真删除插件 App 页工具栏行(布局/JIT/主题)——removeFromSuperview,不是隐藏
+    static func scheduleRemovePluginToolbar(in vc: UIViewController) {
         for delay in [0.0, 0.3, 1.0, 2.5, 5.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
                 guard let root = vc?.viewIfLoaded else { return }
-                hidePluginToolbar(in: root, rootWidth: root.bounds.width)
+                removePluginToolbar(in: root, rootWidth: root.bounds.width)
             }
         }
     }
@@ -76,28 +76,24 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         return out
     }
 
-    static func hidePluginToolbar(in view: UIView, rootWidth: CGFloat) {
+    static func removePluginToolbar(in view: UIView, rootWidth: CGFloat) {
         for sub in view.subviews {
             let h = sub.bounds.height, w = sub.bounds.width
             if h >= 28, h <= 90, w >= rootWidth * 0.7 {
                 let texts = allTexts(in: sub).joined(separator: " ")
                 let hits = ["布局", "JIT", "主题"].filter { texts.contains($0) }.count
                 if hits >= 2 {
-                    sub.isHidden = true
-                    sub.alpha = 0
-                    // 折叠高度,避免留空行
-                    let c = sub.heightAnchor.constraint(equalToConstant: 0)
-                    c.priority = .required - 1
-                    c.isActive = true
+                    // zh20: 从视图层级彻底移除,不留隐藏视图/空行
+                    sub.removeFromSuperview()
                     continue
                 }
             }
-            hidePluginToolbar(in: sub, rootWidth: rootWidth)
+            removePluginToolbar(in: sub, rootWidth: rootWidth)
         }
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        Self.scheduleHideBeautifyEntry(in: uiViewController)
+        Self.scheduleRemovePluginToolbar(in: uiViewController)
         if context.coordinator.lastIsSearching != isSearching {
             context.coordinator.lastIsSearching = isSearching
             let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")
@@ -190,6 +186,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     // ipa installing stuff
     @State var installprogressVisible = false
+    // zh20: 一键全部更新队列(逐个装,自动覆盖同 bundle)
+    @State private var pendingInstallURLs: [URL] = []
+    @State private var processingInstallQueue = false
+    @State private var autoReplaceInstall = false
     @State var installProgressPercentage : Float = 0.0
     @State var installObserver : NSKeyValueObservation?
     
@@ -636,7 +636,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             return true
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.InstallAppNotification)) { obj in
-            if let obj2 = obj.object as? [String: Any], let installUrl = obj2["url"] as? URL {
+            guard let obj2 = obj.object as? [String: Any] else { return }
+            if let urls = obj2["urls"] as? [URL], !urls.isEmpty {
+                // zh20: 一键全部更新——入队逐个安装,自动覆盖
+                pendingInstallURLs.append(contentsOf: urls)
+                autoReplaceInstall = true
+                Task { await processInstallQueue() }
+            } else if let installUrl = obj2["url"] as? URL {
                 Task { await installFromUrl(urlStr: installUrl.absoluteString) }
             }
         }
@@ -780,6 +786,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
 
     
+    // zh20: 逐个处理一键全部更新队列
+    func processInstallQueue() async {
+        guard !processingInstallQueue else { return }
+        processingInstallQueue = true
+        while !pendingInstallURLs.isEmpty {
+            let url = pendingInstallURLs.removeFirst()
+            await installFromUrl(urlStr: url.absoluteString)
+        }
+        processingInstallQueue = false
+        autoReplaceInstall = false
+    }
+
     func startInstallApp(_ fileUrl:URL) async {
         do {
             self.installprogressVisible = true
@@ -874,7 +892,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 self.installOptions.append(AppReplaceOption(isReplace: true, nameOfFolderToInstall: app.appInfo.relativeBundlePath, appToReplace: app))
             }
 
-            guard let installOptionChosen = await installReplaceAlert.open() else {
+            // zh20: 一键全部更新时自动选覆盖,不逐个弹窗
+            let autoChosen = autoReplaceInstall ? self.installOptions.first(where: { $0.isReplace }) : nil
+            guard let installOptionChosen = autoChosen ?? await installReplaceAlert.open() else {
                 // user cancelled
                 self.installprogressVisible = false
                 try fm.removeItem(at: payloadPath)

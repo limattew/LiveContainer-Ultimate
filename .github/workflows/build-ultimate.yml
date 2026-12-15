@@ -28,22 +28,45 @@ concurrency:
 
 jobs:
   build-ultimate:
-    name: Build SideStore + StikPairFFI + LiveContainer 3.8.15 (Ultimate + ThemeMod)
-    runs-on: macos-26
+    # zh21: GitHub macOS arm64 runner 容量不足,排队 15 分钟被系统取消(多次实测)。
+    # 并行排 5 个不同 runner 池(arm64/Intel x macOS15/26 + Xcode27),谁先排到谁编出包。
+    name: Build (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            xcode: '26.6'
+          - runner: macos-26-intel
+            xcode: '26.6'
+          - runner: macos-15
+            xcode: '26.3'
+          - runner: macos-15-intel
+            xcode: '26.3'
+          - runner: xcode-27
+            xcode: '27.2'
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Xcode 26.6
+      - name: Setup Xcode ${{ matrix.xcode }}
         uses: maxim-lobanov/setup-xcode@v1.6.0
         with:
-          xcode-version: '26.6'
+          xcode-version: ${{ matrix.xcode }}
 
       - name: Install build tools (ldid & dylibify)
         run: |
           brew install ldid
-          curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # 官方 dylibify 只有 arm64 版,Intel runner 现场编译
+            git clone --depth 1 https://github.com/LiveContainer/dylibify.git /tmp/dylibify-src
+            clang /tmp/dylibify-src/main.m -framework Foundation -fobjc-arc -o dylibify
+          else
+            curl -fsSL -o dylibify https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
+          fi
           chmod +x dylibify
+          file dylibify
 
       - name: Check cached patched SideStore IPA
         id: ss-ipa-cache
@@ -267,7 +290,7 @@ jobs:
       - name: Upload Ultimate & Ultimate-ThemeMod IPAs
         uses: actions/upload-artifact@v4
         with:
-          name: LiveContainer-3.8.15-Ultimate-Editions
+          name: LiveContainer-3.8.15-Ultimate-Editions-${{ matrix.runner }}
           path: |
             dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa
             dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa
@@ -293,14 +316,24 @@ jobs:
           - 内置模块更新至 `LCAnimeTheme v1.4.1` 与 `LCModHub v1.6.2`，默认采用低负载极简桌面网格布局与轻量半透明悬浮入口（特效可在主题设置中自行打开）。
           - 更新 `SHA256SUMS.txt` 与双版本构建校验（`Ultimate` 纯净三合一 + `Ultimate-ThemeMod` 美化模组三合一）。
           EOF
-          gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" \
-            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
-            dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
-            dist/releases/SHA256SUMS.txt \
-            --title "LiveContainer 3.8.15 Ultimate ($TAG)" \
-            --notes-file dist/releases/release_notes.md \
-            --latest
+          # zh21 多 runner 并行:谁先编完谁建 Release,其余覆盖上传同名文件,不互相删除
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
+              dist/releases/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
+              dist/releases/SHA256SUMS.txt \
+              --title "LiveContainer 3.8.15 Ultimate ($TAG)" \
+              --notes-file dist/releases/release_notes.md \
+              --latest || gh release upload "$TAG" \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate.ipa \
+              dist/releases/LiveContainer-SideStore-3.8.15-Ultimate-ThemeMod.ipa \
+              dist/releases/SHA256SUMS.txt --clobber
+          fi
 
   simulator-verify:
     name: Simulator Screenshot Verify (zh10)

@@ -85,7 +85,34 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
                     vc.setValue(nil, forKey: "headerGlassBar")
                 }
                 removePluginToolbar(in: root, rootWidth: root.bounds.width)
+                fixGridPosition(in: vc, root: root)
             }
+        }
+    }
+
+    // zh22: zh21 空实现 layoutHeaderButtons 后,插件不再给 collectionView 设置
+    // 顶部 inset,App 网格顶到标题/搜索框下面重叠。手动把网格下移到搜索框下方。
+    static func fixGridPosition(in vc: UIViewController, root: UIView) {
+        guard vc.responds(to: NSSelectorFromString("collectionView")),
+              let collection = vc.value(forKey: "collectionView") as? UIScrollView,
+              collection.superview != nil else { return }
+        var headerBottom: CGFloat = 0
+        for name in ["searchGlassWrap", "consoleTitleLabel", "categoryScrollView"] {
+            guard vc.responds(to: NSSelectorFromString(name)),
+                  let v = vc.value(forKey: name) as? UIView,
+                  v.superview != nil, !v.isHidden, v.bounds.height > 0 else { continue }
+            headerBottom = max(headerBottom, v.convert(v.bounds, to: root).maxY)
+        }
+        guard headerBottom > 0 else { return }
+        let collectionTop = collection.convert(collection.bounds, to: root).minY
+        let desiredInset = max(0, headerBottom + 12 - collectionTop)
+        let oldInset = collection.contentInset.top
+        guard abs(desiredInset - oldInset) > 1 else { return }
+        let wasAtTop = collection.contentOffset.y <= -oldInset + 1
+        collection.contentInset.top = desiredInset
+        collection.verticalScrollIndicatorInsets.top = desiredInset
+        if wasAtTop {
+            collection.contentOffset.y = -desiredInset
         }
     }
 
@@ -432,6 +459,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             
             .navigationTitle("lc.appList.myApps".loc)
+            // zh22: 插件布局时隐藏宿主顶栏(+/StikDebug/链接),App 页只留插件自己的标题+搜索
+            .navigationBarHidden(shouldRenderBuiltInAnimeTheme && lcAppLayoutStyle == 0)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if sharedModel.multiLCStatus != 2 {

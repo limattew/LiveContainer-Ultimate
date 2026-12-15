@@ -85,8 +85,34 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
                     vc.setValue(nil, forKey: "headerGlassBar")
                 }
                 removePluginToolbar(in: root, rootWidth: root.bounds.width)
+                fixHeaderPosition(in: vc, root: root)
                 fixGridPosition(in: vc, root: root)
             }
+        }
+    }
+
+    // zh23: zh22 隐藏宿主顶栏后,插件标题/搜索框顶进状态栏与灵动岛重叠
+    // (真机截图:搜索框压在时钟上、标题被盖)。把插件头部整体下移到安全区下方;
+    // 只在仍重叠时下移,插件重排后本循环会再纠正,不会累积下移。
+    static func fixHeaderPosition(in vc: UIViewController, root: UIView) {
+        let safeTop = root.safeAreaInsets.top
+        guard safeTop > 0 else { return }
+        var headerViews: [UIView] = []
+        for name in ["consoleTitleLabel", "searchGlassWrap", "categoryScrollView"] {
+            guard vc.responds(to: NSSelectorFromString(name)),
+                  let v = vc.value(forKey: name) as? UIView,
+                  v.superview != nil, !v.isHidden, v.bounds.height > 0 else { continue }
+            headerViews.append(v)
+        }
+        guard !headerViews.isEmpty else { return }
+        let headerTop = headerViews.map { $0.convert($0.bounds, to: root).minY }.min() ?? 0
+        let desiredTop = safeTop + 8
+        guard headerTop < desiredTop - 1 else { return }
+        let delta = desiredTop - headerTop
+        for v in headerViews {
+            // 头部视图可能嵌在不同父视图里,按各自父视图坐标系换算下移量
+            let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
+            v.frame.origin.y += dyInParent
         }
     }
 

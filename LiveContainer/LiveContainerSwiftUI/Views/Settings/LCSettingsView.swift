@@ -249,7 +249,7 @@ struct LCSettingsView: View {
                         NavigationLink {
                             LCLazyNavigationDestination { LCATAllSettingsView() }
                         } label: {
-                            Label("插件设置（苹果桌面 / LCAnimeTheme 全部设置）", systemImage: "slider.horizontal.3")
+                            Label("插件设置（App 页布局 / LCAnimeTheme 全部设置）", systemImage: "slider.horizontal.3")
                         }
                     if LCBuiltInModulesManager.isModHubBundled {
                         Toggle(isOn: $builtInModHubEnabled) {
@@ -1128,13 +1128,7 @@ struct LCATAllSettingsView: View {
 
     var body: some View {
         Form {
-            Section("苹果桌面") {
-                Toggle(isOn: Binding(get: { lcAppLayoutStyle == 1 }, set: { lcAppLayoutStyle = $0 ? 1 : 0 })) {
-                    Label("苹果桌面布局", systemImage: "square.grid.2x2")
-                }
-                Text("开 = 苹果主屏幕式网格；关 = 插件原布局。改完回 App 页即生效。")
-                    .font(.caption).foregroundColor(.secondary)
-            }
+            // zh25: 苹果桌面独立开关已删,合并进③的 App 页布局选择器(第 7 项)
             if !b.available {
                 Section { Text("LCAnimeTheme 未加载：先在设置「美化」区打开桌面美化主题开关，再回来调。").foregroundColor(.secondary) }
             }
@@ -1167,7 +1161,25 @@ struct LCATAllSettingsView: View {
                 }
             }
             Section("③ 布局、图标与字体") {
-                picker("布局模式", "layoutMode", 1, [(0, "原版列表"), (1, "iOS 桌面网格"), (2, "二次元卡片"), (3, "横向封面"), (4, "大型海报"), (5, "极简图标")])
+                // zh25: 布局模式与苹果桌面合并为一个选择器。0-5=插件 layoutMode,6=苹果桌面(lcAppLayoutStyle=1)。
+                // 底层两个键都不变:旧用户装 zh25 后,原来开苹果桌面的显示选中「苹果桌面」,
+                // 原来用插件布局的显示选中原 layoutMode,自动迁移不变样。
+                Picker("App 页布局", selection: Binding(
+                    get: { lcAppLayoutStyle == 1 ? 6 : b.int("layoutMode", 1) },
+                    set: { v in
+                        if v == 6 { lcAppLayoutStyle = 1 }
+                        else { lcAppLayoutStyle = 0; b.set("layoutMode", NSNumber(value: v)) }
+                    })) {
+                    Text("原版列表").tag(0)
+                    Text("iOS 桌面网格").tag(1)
+                    Text("二次元卡片").tag(2)
+                    Text("横向封面").tag(3)
+                    Text("大型海报").tag(4)
+                    Text("极简图标").tag(5)
+                    Text("苹果桌面").tag(6)
+                }
+                Text("苹果桌面 = 苹果主屏幕式网格;其余为插件布局模式。改完回 App 页即生效。")
+                    .font(.caption).foregroundColor(.secondary)
                 intSlider("每行列数", "columnsPerRow", 2...6, 4)
                 slider("图标大小 pt", "iconSize", 40...96, 58, "%.0f")
                 slider("图标间距 pt", "itemSpacing", 4...28, 14, "%.0f")

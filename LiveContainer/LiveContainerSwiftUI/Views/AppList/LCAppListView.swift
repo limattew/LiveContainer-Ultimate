@@ -130,7 +130,10 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         }
         guard !headerViews.isEmpty else { return }
         let headerTop = headerViews.map { $0.convert($0.bounds, to: root).minY }.min() ?? 0
-        let desiredTop = safeTop + 8
+        // zh26: 用户要求第二个布局(插件布局)整体下移约 28pt:搜索框/分类行
+        // 一起下移,网格由 fixGridPosition 跟随头部底部;底栏不动。
+        // desiredTop 只是下限,插件每次重排后按差值纠正,不会累积下移。
+        let desiredTop = safeTop + 8 + 28
         guard headerTop < desiredTop - 1 else { return }
         let delta = desiredTop - headerTop
         for v in headerViews {
@@ -228,13 +231,38 @@ private struct LCAppleHomeGridView: View {
     let darkModeIcon: Bool
     let onTap: (LCAppModel) -> Void
     @State private var page = 0
+    @State private var themeRevision = 0
     private let perPage = 24
     private var pages: [[LCAppModel]] {
         stride(from: 0, to: max(apps.count,1), by: perPage).map { Array(apps[$0..<min($0+perPage, apps.count)]) }
     }
+    // zh26: 苹果桌面背景渐变跟随插件主题,不再写死紫色/粉色。
+    // 颜色来源与插件设置同一处:LCATSettingsStore.shared.activePreset
+    // (LCATThemePreset 的 canvasTopColor/canvasBottomColor),中间色用
+    // store.resolvedPrimaryColor(含用户自定义主色)。底栏为超薄毛玻璃,
+    // 渐变透过底栏显示,故底栏颜色随之一起变。插件未加载时回退旧渐变。
+    private var themeGradientColors: [Color] {
+        _ = themeRevision
+        let fallback = [Color(red:0.13,green:0.16,blue:0.38), Color(red:0.45,green:0.20,blue:0.55), Color(red:0.85,green:0.35,blue:0.45)]
+        _ = LCBuiltInModulesManager.loadAnimeThemeIfNeeded()
+        guard let cls = NSClassFromString("LCATSettingsStore") as? NSObject.Type,
+              cls.responds(to: Selector(("shared"))),
+              let store = cls.perform(Selector(("shared")))?.takeUnretainedValue() as? NSObject,
+              store.responds(to: NSSelectorFromString("activePreset")),
+              let preset = store.value(forKey: "activePreset") as? NSObject else { return fallback }
+        func color(_ obj: NSObject, _ key: String) -> Color? {
+            guard obj.responds(to: NSSelectorFromString(key)),
+                  let ui = obj.value(forKey: key) as? UIColor else { return nil }
+            return Color(uiColor: ui)
+        }
+        guard let top = color(preset, "canvasTopColor"),
+              let bottom = color(preset, "canvasBottomColor") else { return fallback }
+        let mid = color(store, "resolvedPrimaryColor") ?? color(preset, "primaryColor") ?? top
+        return [top, mid, bottom]
+    }
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red:0.13,green:0.16,blue:0.38), Color(red:0.45,green:0.20,blue:0.55), Color(red:0.85,green:0.35,blue:0.45)], startPoint:.topLeading, endPoint:.bottomTrailing)
+            LinearGradient(colors: themeGradientColors, startPoint:.topLeading, endPoint:.bottomTrailing)
                 .ignoresSafeArea()
             VStack(spacing: 10) {
                 TabView(selection: $page) {
@@ -271,6 +299,13 @@ private struct LCAppleHomeGridView: View {
                     }
                 }
             }
+        }
+        // zh26: 插件换主题/改主色时同步刷新渐变
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCATSettingsDidChangeNotification"))) { _ in
+            themeRevision += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.lcanimetheme.settingsDidChange"))) { _ in
+            themeRevision += 1
         }
     }
 }

@@ -62,6 +62,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     // 会把 headerGlassBar 重新 addSubview 回来,所以工具栏还在。
     // 先把插件重排工具栏的两个方法换成空实现,再按属性名直接移除 headerGlassBar。
     private static var toolbarLayoutNeutralized = false
+    private static var isFixingPluginLayout = false
     static func neutralizePluginToolbarLayout(_ cls: AnyClass) {
         guard !toolbarLayoutNeutralized else { return }
         toolbarLayoutNeutralized = true
@@ -69,6 +70,29 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
             let sel = NSSelectorFromString(name)
             guard let method = class_getInstanceMethod(cls, sel) else { continue }
             let block: @convention(block) (AnyObject) -> Void = { _ in }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
+        // zh24: zh23 只靠定时循环(0~8 秒)下移头部,但插件自己有
+        // viewDidLayoutSubviews + syncWithHostNavigationGeometry,每次 layout
+        // 都按宿主顶栏几何把标题/搜索框 frame 改回去(顶栏已隐藏 => 顶到
+        // 状态栏),定时纠正被覆盖,真机截图搜索框仍压时钟/灵动岛。
+        // 改为包装插件的 viewDidLayoutSubviews:原布局跑完后立刻纠正头部
+        // 与网格位置,之后每次重排都会再纠正,不再被覆盖。
+        let layoutSel = NSSelectorFromString("viewDidLayoutSubviews")
+        if let method = class_getInstanceMethod(cls, layoutSel) {
+            let originalIMP = method_getImplementation(method)
+            typealias LayoutFunc = @convention(c) (AnyObject, Selector) -> Void
+            let original = unsafeBitCast(originalIMP, to: LayoutFunc.self)
+            let block: @convention(block) (AnyObject) -> Void = { obj in
+                original(obj, layoutSel)
+                guard !Self.isFixingPluginLayout,
+                      let vc = obj as? UIViewController,
+                      let root = vc.viewIfLoaded else { return }
+                Self.isFixingPluginLayout = true
+                defer { Self.isFixingPluginLayout = false }
+                Self.fixHeaderPosition(in: vc, root: root)
+                Self.fixGridPosition(in: vc, root: root)
+            }
             method_setImplementation(method, imp_implementationWithBlock(block))
         }
     }

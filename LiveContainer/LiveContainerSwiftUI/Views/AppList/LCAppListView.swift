@@ -17,12 +17,17 @@ class SearchContext: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        // zh28: 输入一变化就进入「搜索中」并保持到结果更新后,
+        // 避免搜索聚焦/输入/结果刷新时列表 spring 动画叠加卡顿
+        $query
+            .sink { [weak self] _ in self?.isTyping = true }
+            .store(in: &cancellables)
         $query
             .debounce(for: .seconds(0.2), scheduler: DispatchQueue.main)
             .sink { [weak self] value in
                 self?.isTyping = true
                 self?.debouncedQuery = value
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     self?.isTyping = false
                 }
             }
@@ -246,6 +251,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
 // zh17: 苹果主屏幕式布局：4列 squircle 图标+名称、壁纸渐变、页码点、Dock
 private struct LCAppleHomeGridView: View {
     let apps: [LCAppModel]
+    var animationsEnabled: Bool = true // zh28: 搜索期间关动画防卡
     let darkModeIcon: Bool
     let onTap: (LCAppModel) -> Void
     @State private var page = 0
@@ -282,7 +288,7 @@ private struct LCAppleHomeGridView: View {
         ZStack {
             LinearGradient(colors: themeGradientColors, startPoint:.topLeading, endPoint:.bottomTrailing)
                 .ignoresSafeArea()
-                .animation(LCAnim.fade, value: themeRevision) // zh27: 换主题渐变平滑过渡
+                .animation(animationsEnabled ? LCAnim.fade : nil, value: themeRevision) // zh27 渐变过渡;zh28 搜索时关
             VStack(spacing: 10) {
                 TabView(selection: $page) {
                     ForEach(Array(pages.enumerated()), id: \.offset) { idx, pageApps in
@@ -317,7 +323,7 @@ private struct LCAppleHomeGridView: View {
                                 .frame(width: i == page ? 18 : 7, height: 7) // zh27: 页码点弹性伸缩
                         }
                     }
-                    .animation(LCAnim.spring, value: page)
+                    .animation(animationsEnabled ? LCAnim.spring : nil, value: page) // zh28 搜索时关
                 }
             }
         }
@@ -393,6 +399,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var isViewAppeared = false
     
     @ObservedObject var searchContext: SearchContext = SearchContext()
+    @Environment(\.isSearching) private var isSearching
+    @State private var keyboardVisible = false
+    // zh28: 搜索聚焦(键盘弹出)/输入/有查询词期间一律不播 spring/淡入动画,
+    // 只保留系统搜索框自身最短过渡,避免与键盘/重排/毛玻璃叠加卡顿
+    private var searchActive: Bool { isSearching || keyboardVisible || !searchContext.query.isEmpty || searchContext.isTyping }
+    private var listAnimation: Animation? { searchActive ? nil : LCAnim.spring }
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -445,7 +457,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         // zh18: 插件原布局恢复，苹果桌面作可切换选项(设置页美化区切换)
                         // zh27: 切换布局模式平滑交叉过渡(位置逻辑不变)
                         if lcAppLayoutStyle == 1 {
-                            LCAppleHomeGridView(apps: filteredApps, darkModeIcon: darkModeIcon) { app in
+                            LCAppleHomeGridView(apps: filteredApps, animationsEnabled: !searchActive, darkModeIcon: darkModeIcon) { app in
                                 Task { try? await app.runApp() }
                             }
                             .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -455,8 +467,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
                         }
                     }
-                    .animation(LCAnim.spring, value: lcAppLayoutStyle)
-                    .animation(LCAnim.fade, value: builtInThemeRevision)
+                    .animation(searchActive ? nil : LCAnim.spring, value: lcAppLayoutStyle)
+                    .animation(searchActive ? nil : LCAnim.fade, value: builtInThemeRevision)
                 } else {
                     ScrollView {
                         NavigationLink(
@@ -474,7 +486,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                             .transition(.scale(scale: 0.96).combined(with: .opacity))
                         }
                         .padding()
-                        .animation(searchContext.isTyping ? nil : LCAnim.spring, value: filteredApps)
+                        .animation(listAnimation, value: filteredApps)
 
                         VStack {
                             if LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
@@ -494,7 +506,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                     }
                                     .padding()
                                     .transition(.opacity)
-                                    .animation(searchContext.isTyping ? nil : LCAnim.spring, value: filteredHiddenApps)
+                                    .animation(listAnimation, value: filteredHiddenApps)
                                     
                                     if sharedModel.hiddenApps.count == 0 {
                                         Text("lc.appList.hideAppTip".loc)
@@ -515,24 +527,24 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                             LCAppSkeletonBanner()
                                         }
                                     }
-                                    .animation(LCAnim.spring, value: sharedModel.isHiddenAppUnlocked)
+                                    .animation(listAnimation, value: sharedModel.isHiddenAppUnlocked)
                                     .onTapGesture {
                                         Task { await authenticateUser() }
                                     }
                                 }
                                 .padding()
-                                .animation(searchContext.isTyping ? nil : LCAnim.spring, value: filteredHiddenApps)
+                                .animation(listAnimation, value: filteredHiddenApps)
                             }
 
                             let appCount = sharedModel.isHiddenAppUnlocked ? filteredApps.count + filteredHiddenApps.count : filteredApps.count
                             Text(appCount > 0 || searchContext.debouncedQuery != "" ? "lc.appList.appCounter %lld".localizeWithFormat(appCount) : (sharedModel.multiLCStatus == 2 ? "lc.appList.convertToSharedToShowInLC2".loc : "lc.appList.installTip".loc))
                                 .padding(.horizontal)
                                 .foregroundStyle(.gray)
-                                .animation(searchContext.isTyping ? nil : LCAnim.spring, value: appCount)
+                                .animation(listAnimation, value: appCount)
                                 .onTapGesture(count: 3) {
                                     Task { await authenticateUser() }
                                 }
-                        }.animation(searchContext.isTyping ? nil : LCAnim.spring, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
+                        }.animation(listAnimation, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
 
                         if sharedModel.multiLCStatus == 2 {
                             Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.gray).padding()
@@ -544,7 +556,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         if beautifyGradient {
                             LinearGradient(colors: [Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start).opacity(0.18), Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].end).opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing)
                                 .ignoresSafeArea()
-                                .animation(LCAnim.fade, value: beautifyTheme) // zh27: 主题色平滑过渡
+                                .animation(searchActive ? nil : LCAnim.fade, value: beautifyTheme) // zh27 主题过渡;zh28 搜索时关
                                 .transition(.opacity)
                         }
                     }
@@ -811,6 +823,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
         }
         .searchable(text: $searchContext.query)
+        // zh28: 键盘弹出即关动画(覆盖点搜索聚焦瞬间),收起后恢复
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
 
     }
     

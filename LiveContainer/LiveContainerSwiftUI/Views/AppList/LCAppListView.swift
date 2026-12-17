@@ -61,10 +61,9 @@ struct AppReplaceOption : Hashable {
 }
 
 private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
-    @Environment(\.isSearching) private var isSearching
-
+    // zh33: 系统 searchable 已去掉,插件头部搜索框是唯一搜索入口,
+    // 不再有 isSearching 过渡/双框问题。
     final class Coordinator {
-        var lastIsSearching = false
         var lastToolbarSweep = Date.distantPast // zh29: 全树清扫节流
     }
 
@@ -73,7 +72,6 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        context.coordinator.lastIsSearching = isSearching
         if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
             Self.neutralizePluginToolbarLayout(cls)
             let vc = cls.init()
@@ -203,64 +201,9 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         return views
     }
 
-    // zh32: 搜索过渡期由我们隐藏插件头部,避免与系统 searchable 栏双框
-    private static var pluginHeaderHiddenForSearch = false
-    static func applySearchTransition(in vc: UIViewController, searching: Bool) {
-        guard let root = vc.viewIfLoaded else { return }
-        let headerViews = cachedHeaderViews(in: vc)
-        if searching {
-            pluginHeaderHiddenForSearch = true
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            for v in headerViews { v.alpha = 0 }
-            CATransaction.commit()
-        } else {
-            // 收回:等键盘动画结束再恢复头部,过渡期只留系统栏渐隐
-            let delay = max(keyboardAnimEnd.timeIntervalSinceNow, 0.05)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
-                pluginHeaderHiddenForSearch = false
-                guard let vc, let root = vc.viewIfLoaded else { return }
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                for v in cachedHeaderViews(in: vc) { v.alpha = 1 }
-                CATransaction.commit()
-                fixHeaderPosition(in: vc, root: root)
-                fixGridPosition(in: vc, root: root)
-            }
-        }
-        // 网格 inset 单次平滑过渡(跟随键盘曲线),不再冻结后一次性跳变
-        guard vc.responds(to: NSSelectorFromString("collectionView")),
-              let collection = vc.value(forKey: "collectionView") as? UIScrollView,
-              collection.superview != nil else { return }
-        let collectionTop = collection.convert(collection.bounds, to: root).minY
-        let targetBottom: CGFloat
-        if searching {
-            // 系统搜索栏底部:安全区 + 8 + 栏高约 44
-            targetBottom = root.safeAreaInsets.top + 8 + 44
-        } else {
-            var hb: CGFloat = 0
-            for v in headerViews where v.bounds.height > 0 {
-                hb = max(hb, v.convert(v.bounds, to: root).maxY)
-            }
-            guard hb > 0 else { return }
-            targetBottom = hb
-        }
-        let desiredInset = max(0, targetBottom + 12 - collectionTop)
-        let oldInset = collection.contentInset.top
-        guard abs(desiredInset - oldInset) > 1 else { return }
-        let wasAtTop = collection.contentOffset.y <= -oldInset + 1
-        let duration = max(keyboardAnimEnd.timeIntervalSinceNow, 0.2)
-        UIView.animate(withDuration: duration, delay: 0,
-                       options: [.beginFromCurrentState, .allowUserInteraction]) {
-            collection.contentInset.top = desiredInset
-            collection.verticalScrollIndicatorInsets.top = desiredInset
-            if wasAtTop { collection.contentOffset.y = -desiredInset }
-        }
-    }
-
     static func fixHeaderPosition(in vc: UIViewController, root: UIView) {
         let safeTop = root.safeAreaInsets.top
-        guard safeTop > 0, !pluginHeaderHiddenForSearch else { return }
+        guard safeTop > 0 else { return } // zh33: 头部常驻不隐藏
         let headerViews = cachedHeaderViews(in: vc).filter { !$0.isHidden && $0.alpha > 0.01 && $0.bounds.height > 0 }
         guard !headerViews.isEmpty else { return }
         let headerTop = headerViews.map { $0.convert($0.bounds, to: root).minY }.min() ?? 0
@@ -302,7 +245,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
             collection = found
         }
         var headerBottom: CGFloat = 0
-        for v in cachedHeaderViews(in: vc) where !v.isHidden && v.alpha > 0.01 && v.bounds.height > 0 { // zh32: 搜索期隐藏的头部不参与 inset
+        for v in cachedHeaderViews(in: vc) where !v.isHidden && v.alpha > 0.01 && v.bounds.height > 0 {
             headerBottom = max(headerBottom, v.convert(v.bounds, to: root).maxY)
         }
         guard headerBottom > 0 else { return }
@@ -347,31 +290,13 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        // zh29: 原来每次 SwiftUI 更新(搜索每敲一字/键盘动画)都排 7 个定时器
-        // 全树递归找工具栏,是搜索卡顿主因。工具栏删除方法已被中和、不会复活,
-        // 清扫节流到 4 秒一次足够兜底。
-        if !isSearching, Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 { // zh31: 搜索期间不清扫
+        // zh29: 原来每次 SwiftUI 更新都排 7 个定时器全树递归找工具栏,
+        // 是搜索卡顿主因。工具栏删除方法已被中和、不会复活,清扫节流
+        // 到 4 秒一次足够兜底。zh33: 无系统搜索栏,不再有搜索过渡处理,
+        // 插件头部常驻,键盘弹出/收回头部与网格位置稳定。
+        if Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 {
             context.coordinator.lastToolbarSweep = Date()
             Self.scheduleRemovePluginToolbar(in: uiViewController)
-        }
-        if context.coordinator.lastIsSearching != isSearching {
-            context.coordinator.lastIsSearching = isSearching
-            // zh32: 真机视频确认——点搜索时系统 searchable 栏升到顶部,
-            // 插件头部(App 标题+插件搜索框)隐藏太晚,过渡期两个搜索框
-            // 叠在一起;网格 inset 被冻结后一次性纠正,跳一下才稳。
-            // 聚焦瞬间同步隐藏插件头部(只留系统栏),收回时等键盘动画
-            // 结束再恢复,避免双框;网格 inset 用键盘曲线单次平滑过渡,
-            // 不再冻结后跳变。
-            Self.applySearchTransition(in: uiViewController, searching: isSearching)
-            let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")
-            if uiViewController.responds(to: settleSel) {
-                uiViewController.perform(settleSel)
-            } else {
-                let syncSel = NSSelectorFromString("syncWithHostNavigationGeometry")
-                if uiViewController.responds(to: syncSel) {
-                    uiViewController.perform(syncSel)
-                }
-            }
         }
     }
 
@@ -541,11 +466,43 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var isViewAppeared = false
     
     @ObservedObject var searchContext: SearchContext = SearchContext()
-    @Environment(\.isSearching) private var isSearching
+    @FocusState private var hostSearchFocused: Bool // zh33: 自有搜索框焦点(取消按钮收键盘)
     // zh28: 搜索聚焦(键盘弹出)/输入/有查询词期间一律不播 spring/淡入动画,
     // 只保留系统搜索框自身最短过渡,避免与键盘/重排/毛玻璃叠加卡顿
-    private var searchActive: Bool { isSearching || !searchContext.query.isEmpty || searchContext.isTyping } // zh31: 去掉 keyboardVisible 状态,键盘通知不再触发整页 body 重算
+    private var searchActive: Bool { hostSearchFocused || !searchContext.query.isEmpty || searchContext.isTyping } // zh33: 无系统搜索栏,isSearching 不再存在 // zh31: 去掉 keyboardVisible 状态,键盘通知不再触发整页 body 重算
     private var listAnimation: Animation? { searchActive ? nil : LCAnim.spring }
+
+    // zh33: 自有搜索框(苹果桌面/原版列表用;插件布局用插件自带搜索框)。
+    // 绑同一 searchContext.query,过滤缓存/防抖不变;带清空与取消(收键盘)。
+    private var hostSearchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索 App", text: $searchContext.query)
+                    .focused($hostSearchFocused)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if !searchContext.query.isEmpty {
+                    Button { searchContext.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            if hostSearchFocused || !searchContext.query.isEmpty {
+                Button("取消") {
+                    searchContext.query = ""
+                    hostSearchFocused = false
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -602,10 +559,13 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         // zh18: 插件原布局恢复，苹果桌面作可切换选项(设置页美化区切换)
                         // zh27: 切换布局模式平滑交叉过渡(位置逻辑不变)
                         if lcAppLayoutStyle == 1 {
-                            LCAppleHomeGridView(apps: filteredApps, animationsEnabled: !searchActive, darkModeIcon: darkModeIcon) { app in
+                            VStack(spacing: 0) {
+                                hostSearchField // zh33: 苹果桌面自有搜索框
+                                LCAppleHomeGridView(apps: filteredApps, animationsEnabled: !searchActive, darkModeIcon: darkModeIcon) { app in
                                 Task { try? await app.runApp() }
+                                }
+                                .transition(.opacity.combined(with: .scale(scale: 0.98)))
                             }
-                            .transition(.opacity.combined(with: .scale(scale: 0.98)))
                         } else {
                             LCBuiltInAnimeLauncherView()
                                 .ignoresSafeArea()
@@ -696,6 +656,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         }
 
                     }
+                    .safeAreaInset(edge: .top) { hostSearchField } // zh33: 原版列表自有搜索框
                     .coordinateSpace(name: "scroll")
                     .background {
                         if beautifyGradient {
@@ -967,7 +928,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await installFromUrl(urlStr: installUrl.absoluteString) }
             }
         }
-        .searchable(text: $searchContext.query)
+        // zh33: 去掉系统 searchable 栏——真机视频确认它与插件头部搜索框
+        // 过渡期双框叠加、网格跳变,隐藏时机压不住。插件布局用插件自带
+        // 搜索框过滤;苹果桌面/原版列表用下方自有搜索框绑同一 query。
         // zh28: 键盘弹出即关动画(覆盖点搜索聚焦瞬间),收起后恢复
         // zh31: 键盘通知不再驱动 SwiftUI 状态,避免展开/收回时整页重算
 

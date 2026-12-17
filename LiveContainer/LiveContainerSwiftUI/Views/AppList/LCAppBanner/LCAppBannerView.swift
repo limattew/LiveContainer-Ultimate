@@ -329,6 +329,20 @@ private final class LCAppBannerBadgeView: UIView {
 }
 
 final class LCAppBannerRunControl: UIControl {
+    // zh27: 运行按钮按压缩放反馈(尊重减少动态效果)
+    override var isHighlighted: Bool {
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            let reduce = UIAccessibility.isReduceMotionEnabled
+            UIView.animate(withDuration: reduce ? 0.12 : 0.22, delay: 0,
+                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0.5,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.transform = (self.isHighlighted && !reduce) ? CGAffineTransform(scaleX: 0.94, y: 0.94) : .identity
+                self.alpha = self.isHighlighted ? 0.8 : 1
+            }
+        }
+    }
+
     private let baseLayer = CALayer()
     private let progressCircleLayer = CALayer()
     private let titleLabel = UILabel()

@@ -177,7 +177,9 @@ struct LCSettingsView: View {
                         HStack(spacing: 14) {
                             ForEach(Array(LCBeautify.themes.enumerated()), id: \.offset) { idx, theme in
                                 Button {
-                                    beautifyTheme = idx
+                                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { // zh27
+                                        beautifyTheme = idx
+                                    }
                                     LCBeautify.notifyChanged()
                                 } label: {
                                     VStack(spacing: 4) {
@@ -187,6 +189,7 @@ struct LCSettingsView: View {
                                                 .frame(width: 38, height: 38)
                                             if beautifyTheme == idx {
                                                 Image(systemName: "checkmark")
+                                                    .transition(.scale.combined(with: .opacity)) // zh27
                                                     .font(.system(size: 15, weight: .bold))
                                                     .foregroundColor(.white)
                                             }
@@ -194,7 +197,7 @@ struct LCSettingsView: View {
                                         Text(theme.name).font(.caption2).foregroundColor(.primary)
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(LCPressableButtonStyle(pressedScale: 0.88)) // zh27: 色板按压反馈
                             }
                         }
                     }

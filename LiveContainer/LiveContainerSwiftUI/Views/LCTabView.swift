@@ -67,6 +67,7 @@ struct LCTabView: View {
                 .tag(LCTabIdentifier.settings)
         }
         .tint(Color(uiColor: LCBeautify.themes[min(max(beautifyTheme,0),LCBeautify.themes.count-1)].start)) // zh10 美化：主题色即时生效
+        .animation(.easeInOut(duration: 0.28), value: beautifyTheme) // zh27: 底栏主题色平滑过渡
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){

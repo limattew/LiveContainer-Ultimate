@@ -186,7 +186,7 @@ class AppInfoProvider {
         static let edgeSwipeThreshold: CGFloat = 30.0
         
         static let standardAnimationDuration: TimeInterval = 0.3
-        static let longAnimationDuration: TimeInterval = 0.4
+        static let longAnimationDuration: TimeInterval = 0.35 // zh27: 长动画收紧,减少拖沓感
         static let shortAnimationDuration1: TimeInterval = 0.15
         static let shortAnimationDuration2: TimeInterval = 0.1
         

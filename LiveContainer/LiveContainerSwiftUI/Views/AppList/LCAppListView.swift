@@ -87,9 +87,41 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     // 先把插件重排工具栏的两个方法换成空实现,再按属性名直接移除 headerGlassBar。
     private static var toolbarLayoutNeutralized = false
     private static var isFixingPluginLayout = false
+    // zh30: 点搜索时「中间卡一下再上去」——键盘弹出动画期间插件重排把头部
+    // 重置到顶部,我们的纠正瞬间跳变回去,与键盘动画曲线打架,看起来先停顿
+    // 再上移。记录键盘动画时长/曲线,动画窗口内的纠正改用同一曲线平滑过渡。
+    private static var keyboardAnimEnd = Date.distantPast
+    private static var keyboardAnimDuration: TimeInterval = 0.25
+    private static var keyboardAnimCurve: UIView.AnimationCurve = .easeInOut
+    private static var keyboardObserverInstalled = false
+    static func installKeyboardObserver() {
+        guard !keyboardObserverInstalled else { return }
+        keyboardObserverInstalled = true
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                let info = note.userInfo
+                let duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+                let curveRaw = (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 7
+                Self.keyboardAnimDuration = max(duration, 0.1)
+                Self.keyboardAnimCurve = UIView.AnimationCurve(rawValue: curveRaw) ?? .easeInOut
+                Self.keyboardAnimEnd = Date().addingTimeInterval(duration + 0.05)
+            }
+        }
+    }
+    // 键盘动画窗口内用同曲线动画执行纠正,否则直接执行
+    static func animateIfKeyboardAnimating(_ changes: @escaping () -> Void) {
+        let remaining = keyboardAnimEnd.timeIntervalSinceNow
+        guard remaining > 0.03 else { changes(); return }
+        let options: UIView.AnimationOptions = [.beginFromCurrentState, .allowUserInteraction]
+        UIView.animate(withDuration: min(keyboardAnimDuration, remaining + 0.1),
+                       delay: 0,
+                       options: options.union(UIView.AnimationOptions(rawValue: UInt(keyboardAnimCurve.rawValue) << 16)),
+                       animations: changes)
+    }
     static func neutralizePluginToolbarLayout(_ cls: AnyClass) {
         guard !toolbarLayoutNeutralized else { return }
         toolbarLayoutNeutralized = true
+        installKeyboardObserver()
         for name in ["layoutHeaderButtons", "updateHeaderEditingButtonsVisibility"] {
             let sel = NSSelectorFromString(name)
             guard let method = class_getInstanceMethod(cls, sel) else { continue }
@@ -174,10 +206,12 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         let desiredTop = safeTop + 8 + 28
         guard headerTop < desiredTop - 1 else { return }
         let delta = desiredTop - headerTop
-        for v in headerViews {
-            // 头部视图可能嵌在不同父视图里,按各自父视图坐标系换算下移量
-            let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
-            v.frame.origin.y += dyInParent
+        animateIfKeyboardAnimating {
+            for v in headerViews {
+                // 头部视图可能嵌在不同父视图里,按各自父视图坐标系换算下移量
+                let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
+                v.frame.origin.y += dyInParent
+            }
         }
     }
 
@@ -205,10 +239,12 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         let oldInset = collection.contentInset.top
         guard abs(desiredInset - oldInset) > 1 else { return }
         let wasAtTop = collection.contentOffset.y <= -oldInset + 1
-        collection.contentInset.top = desiredInset
-        collection.verticalScrollIndicatorInsets.top = desiredInset
-        if wasAtTop {
-            collection.contentOffset.y = -desiredInset
+        animateIfKeyboardAnimating {
+            collection.contentInset.top = desiredInset
+            collection.verticalScrollIndicatorInsets.top = desiredInset
+            if wasAtTop {
+                collection.contentOffset.y = -desiredInset
+            }
         }
     }
 

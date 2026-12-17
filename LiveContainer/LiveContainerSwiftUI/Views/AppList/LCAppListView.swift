@@ -20,15 +20,15 @@ class SearchContext: ObservableObject {
         // zh28: 输入一变化就进入「搜索中」并保持到结果更新后,
         // 避免搜索聚焦/输入/结果刷新时列表 spring 动画叠加卡顿
         $query
-            .sink { [weak self] _ in self?.isTyping = true }
+            .sink { [weak self] _ in if self?.isTyping == false { self?.isTyping = true } } // zh29: 避免重复发布触发整页重绘
             .store(in: &cancellables)
         $query
             .debounce(for: .seconds(0.2), scheduler: DispatchQueue.main)
             .sink { [weak self] value in
-                self?.isTyping = true
-                self?.debouncedQuery = value
+                if self?.isTyping == false { self?.isTyping = true }
+                if self?.debouncedQuery != value { self?.debouncedQuery = value }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    self?.isTyping = false
+                    if self?.isTyping == true { self?.isTyping = false }
                 }
             }
             .store(in: &cancellables)
@@ -64,6 +64,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
 
     final class Coordinator {
         var lastIsSearching = false
+        var lastToolbarSweep = Date.distantPast // zh29: 全树清扫节流
     }
 
     func makeCoordinator() -> Coordinator {
@@ -122,7 +123,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
 
     // zh21: 真删除插件 App 页工具栏行(布局/JIT/主题)
     static func scheduleRemovePluginToolbar(in vc: UIViewController) {
-        for delay in [0.0, 0.1, 0.3, 1.0, 2.5, 5.0, 8.0] {
+        for delay in [0.0, 0.5, 2.0] { // zh29: 7 次全树清扫减到 3 次
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
                 guard let vc, let root = vc.viewIfLoaded else { return }
                 // 按插件属性名直接拿工具栏视图移除,并置空引用防复活
@@ -141,16 +142,30 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     // zh23: zh22 隐藏宿主顶栏后,插件标题/搜索框顶进状态栏与灵动岛重叠
     // (真机截图:搜索框压在时钟上、标题被盖)。把插件头部整体下移到安全区下方;
     // 只在仍重叠时下移,插件重排后本循环会再纠正,不会累积下移。
+    // zh29: layout 钩子在键盘动画期间每帧触发,KVC 查属性很贵。
+    // 用关联对象缓存头部/网格视图弱引用,失效(superview 为空)才重查。
+    private final class WeakViewBox { weak var view: UIView?; init(_ v: UIView) { view = v } }
+    private static var headerCacheKey: UInt8 = 0
+    private static var gridCacheKey: UInt8 = 0
+    static func cachedHeaderViews(in vc: UIViewController) -> [UIView] {
+        if let boxes = objc_getAssociatedObject(vc, &headerCacheKey) as? [WeakViewBox] {
+            let views = boxes.compactMap { $0.view }.filter { $0.superview != nil }
+            if views.count == boxes.count, !views.isEmpty { return views }
+        }
+        var views: [UIView] = []
+        for name in ["consoleTitleLabel", "searchGlassWrap", "categoryScrollView"] {
+            guard vc.responds(to: NSSelectorFromString(name)),
+                  let v = vc.value(forKey: name) as? UIView, v.superview != nil else { continue }
+            views.append(v)
+        }
+        objc_setAssociatedObject(vc, &headerCacheKey, views.map(WeakViewBox.init), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return views
+    }
+
     static func fixHeaderPosition(in vc: UIViewController, root: UIView) {
         let safeTop = root.safeAreaInsets.top
         guard safeTop > 0 else { return }
-        var headerViews: [UIView] = []
-        for name in ["consoleTitleLabel", "searchGlassWrap", "categoryScrollView"] {
-            guard vc.responds(to: NSSelectorFromString(name)),
-                  let v = vc.value(forKey: name) as? UIView,
-                  v.superview != nil, !v.isHidden, v.bounds.height > 0 else { continue }
-            headerViews.append(v)
-        }
+        let headerViews = cachedHeaderViews(in: vc).filter { !$0.isHidden && $0.bounds.height > 0 }
         guard !headerViews.isEmpty else { return }
         let headerTop = headerViews.map { $0.convert($0.bounds, to: root).minY }.min() ?? 0
         // zh26: 用户要求第二个布局(插件布局)整体下移约 28pt:搜索框/分类行
@@ -169,14 +184,19 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     // zh22: zh21 空实现 layoutHeaderButtons 后,插件不再给 collectionView 设置
     // 顶部 inset,App 网格顶到标题/搜索框下面重叠。手动把网格下移到搜索框下方。
     static func fixGridPosition(in vc: UIViewController, root: UIView) {
-        guard vc.responds(to: NSSelectorFromString("collectionView")),
-              let collection = vc.value(forKey: "collectionView") as? UIScrollView,
-              collection.superview != nil else { return }
+        let collection: UIScrollView
+        if let box = objc_getAssociatedObject(vc, &gridCacheKey) as? WeakViewBox,
+           let cached = box.view as? UIScrollView, cached.superview != nil {
+            collection = cached
+        } else {
+            guard vc.responds(to: NSSelectorFromString("collectionView")),
+                  let found = vc.value(forKey: "collectionView") as? UIScrollView,
+                  found.superview != nil else { return }
+            objc_setAssociatedObject(vc, &gridCacheKey, WeakViewBox(found), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            collection = found
+        }
         var headerBottom: CGFloat = 0
-        for name in ["searchGlassWrap", "consoleTitleLabel", "categoryScrollView"] {
-            guard vc.responds(to: NSSelectorFromString(name)),
-                  let v = vc.value(forKey: name) as? UIView,
-                  v.superview != nil, !v.isHidden, v.bounds.height > 0 else { continue }
+        for v in cachedHeaderViews(in: vc) where !v.isHidden && v.bounds.height > 0 {
             headerBottom = max(headerBottom, v.convert(v.bounds, to: root).maxY)
         }
         guard headerBottom > 0 else { return }
@@ -218,7 +238,13 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        Self.scheduleRemovePluginToolbar(in: uiViewController)
+        // zh29: 原来每次 SwiftUI 更新(搜索每敲一字/键盘动画)都排 7 个定时器
+        // 全树递归找工具栏,是搜索卡顿主因。工具栏删除方法已被中和、不会复活,
+        // 清扫节流到 4 秒一次足够兜底。
+        if Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 {
+            context.coordinator.lastToolbarSweep = Date()
+            Self.scheduleRemovePluginToolbar(in: uiViewController)
+        }
         if context.coordinator.lastIsSearching != isSearching {
             context.coordinator.lastIsSearching = isSearching
             let settleSel = NSSelectorFromString("scheduleNavigationGeometrySettlePass")
@@ -413,16 +439,20 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         return sharedAppSortManager.sortedHiddenApps
     }
     
+    // zh29: body 一次求值会多次读 filteredApps(网格/列表/计数),原来每次全量过滤。
+    // 按 (查询词, 应用数) 缓存结果,同帧/同查询直接复用。
+    private static var filterCache: (query: String, count: Int, result: [LCAppModel])?
     var filteredApps: [LCAppModel] {
         let apps = sortedApps
-        if searchContext.debouncedQuery.isEmpty {
-            return apps
-        } else {
-            return apps.filter { app in
-                app.appInfo.displayName().localizedCaseInsensitiveContains(searchContext.debouncedQuery) ||
-                app.appInfo.bundleIdentifier()!.localizedCaseInsensitiveContains(searchContext.debouncedQuery)
-            }
+        let q = searchContext.debouncedQuery
+        if q.isEmpty { return apps }
+        if let c = Self.filterCache, c.query == q, c.count == apps.count { return c.result }
+        let result = apps.filter { app in
+            app.appInfo.displayName().localizedCaseInsensitiveContains(q) ||
+            app.appInfo.bundleIdentifier()!.localizedCaseInsensitiveContains(q)
         }
+        Self.filterCache = (q, apps.count, result)
+        return result
     }
     
     var filteredHiddenApps: [LCAppModel] {

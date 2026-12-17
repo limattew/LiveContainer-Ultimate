@@ -6,6 +6,7 @@
 //
 
 import Combine
+import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -108,15 +109,23 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
             }
         }
     }
-    // 键盘动画窗口内用同曲线动画执行纠正,否则直接执行
-    static func animateIfKeyboardAnimating(_ changes: @escaping () -> Void) {
-        let remaining = keyboardAnimEnd.timeIntervalSinceNow
-        guard remaining > 0.03 else { changes(); return }
-        let options: UIView.AnimationOptions = [.beginFromCurrentState, .allowUserInteraction]
-        UIView.animate(withDuration: min(keyboardAnimDuration, remaining + 0.1),
-                       delay: 0,
-                       options: options.union(UIView.AnimationOptions(rawValue: UInt(keyboardAnimCurve.rawValue) << 16)),
-                       animations: changes)
+    // zh31: zh30 每帧 layout 都新开一个 UIView.animate 纠正,动画互相叠加
+    // 打断,反而两段感;且网格 contentInset 每帧改会触发 collectionView
+    // 全部 cell 重新 layout + 玻璃头部 backdrop 实时模糊重绘,展开/收回都卡。
+    // 改为:键盘动画期间头部同步纠正(只改 frame,不开动画,成本低);
+    // 网格完全冻结(inset/offset 不动),动画结束后一次性纠正。
+    static var isKeyboardAnimating: Bool { keyboardAnimEnd.timeIntervalSinceNow > 0.03 }
+    private static var gridFixScheduled = false
+    static func scheduleGridFixAfterKeyboard(in vc: UIViewController, root: UIView) {
+        guard !gridFixScheduled else { return }
+        gridFixScheduled = true
+        let delay = max(keyboardAnimEnd.timeIntervalSinceNow, 0.05) + 0.02
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc, weak root] in
+            gridFixScheduled = false
+            guard let vc, let root, root.window != nil else { return }
+            fixHeaderPosition(in: vc, root: root)
+            fixGridPosition(in: vc, root: root)
+        }
     }
     static func neutralizePluginToolbarLayout(_ cls: AnyClass) {
         guard !toolbarLayoutNeutralized else { return }
@@ -206,18 +215,26 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         let desiredTop = safeTop + 8 + 28
         guard headerTop < desiredTop - 1 else { return }
         let delta = desiredTop - headerTop
-        animateIfKeyboardAnimating {
-            for v in headerViews {
-                // 头部视图可能嵌在不同父视图里,按各自父视图坐标系换算下移量
-                let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
-                v.frame.origin.y += dyInParent
-            }
+        // zh31: 同步纠正不开动画——插件每帧重置、我们每帧拉回,视觉上静止;
+        // 开动画反而每帧叠加新动画造成两段感。
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for v in headerViews {
+            let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
+            v.frame.origin.y += dyInParent
         }
+        CATransaction.commit()
     }
 
     // zh22: zh21 空实现 layoutHeaderButtons 后,插件不再给 collectionView 设置
     // 顶部 inset,App 网格顶到标题/搜索框下面重叠。手动把网格下移到搜索框下方。
     static func fixGridPosition(in vc: UIViewController, root: UIView) {
+        // zh31: 键盘动画期间冻结网格——改 contentInset 会让全部 cell 每帧
+        // 重新 layout,玻璃背景 backdrop 模糊也每帧重绘。延到动画结束一次纠正。
+        if isKeyboardAnimating {
+            scheduleGridFixAfterKeyboard(in: vc, root: root)
+            return
+        }
         let collection: UIScrollView
         if let box = objc_getAssociatedObject(vc, &gridCacheKey) as? WeakViewBox,
            let cached = box.view as? UIScrollView, cached.superview != nil {
@@ -239,13 +256,14 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         let oldInset = collection.contentInset.top
         guard abs(desiredInset - oldInset) > 1 else { return }
         let wasAtTop = collection.contentOffset.y <= -oldInset + 1
-        animateIfKeyboardAnimating {
-            collection.contentInset.top = desiredInset
-            collection.verticalScrollIndicatorInsets.top = desiredInset
-            if wasAtTop {
-                collection.contentOffset.y = -desiredInset
-            }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        collection.contentInset.top = desiredInset
+        collection.verticalScrollIndicatorInsets.top = desiredInset
+        if wasAtTop {
+            collection.contentOffset.y = -desiredInset
         }
+        CATransaction.commit()
     }
 
     static func allTexts(in view: UIView) -> [String] {
@@ -277,7 +295,7 @@ private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
         // zh29: 原来每次 SwiftUI 更新(搜索每敲一字/键盘动画)都排 7 个定时器
         // 全树递归找工具栏,是搜索卡顿主因。工具栏删除方法已被中和、不会复活,
         // 清扫节流到 4 秒一次足够兜底。
-        if Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 {
+        if !isSearching, Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 { // zh31: 搜索期间不清扫
             context.coordinator.lastToolbarSweep = Date()
             Self.scheduleRemovePluginToolbar(in: uiViewController)
         }
@@ -462,10 +480,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @ObservedObject var searchContext: SearchContext = SearchContext()
     @Environment(\.isSearching) private var isSearching
-    @State private var keyboardVisible = false
     // zh28: 搜索聚焦(键盘弹出)/输入/有查询词期间一律不播 spring/淡入动画,
     // 只保留系统搜索框自身最短过渡,避免与键盘/重排/毛玻璃叠加卡顿
-    private var searchActive: Bool { isSearching || keyboardVisible || !searchContext.query.isEmpty || searchContext.isTyping }
+    private var searchActive: Bool { isSearching || !searchContext.query.isEmpty || searchContext.isTyping } // zh31: 去掉 keyboardVisible 状态,键盘通知不再触发整页 body 重算
     private var listAnimation: Animation? { searchActive ? nil : LCAnim.spring }
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
@@ -890,12 +907,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .searchable(text: $searchContext.query)
         // zh28: 键盘弹出即关动画(覆盖点搜索聚焦瞬间),收起后恢复
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardVisible = false
-        }
+        // zh31: 键盘通知不再驱动 SwiftUI 状态,避免展开/收回时整页重算
 
     }
     

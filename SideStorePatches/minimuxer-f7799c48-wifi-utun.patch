@@ -1,0 +1,17 @@
+diff --git a/Sources/MinimuxerImpl.swift b/Sources/MinimuxerImpl.swift
+index 4c05971..640b05a 100644
+--- a/Sources/MinimuxerImpl.swift
++++ b/Sources/MinimuxerImpl.swift
+@@ -116,10 +116,8 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+ 
+         // check connection status first
+         if withNetworkCheck && !(
+-            self.network.isWifiSatisfied   /* ||
+-            self.network.isWiredSatisfied     ||
+-            self.network.isUsbSatisfied       ||
+-            self.network.isBridgeSatisfied */
++            self.network.isWifiSatisfied ||
++            self.network.isUTunAvailable
+         ){
+             debugLog("[minimuxer] minimuxer not ready: no network connection")
+             return .failure(.noConnection("No wifi interface satisfied"))

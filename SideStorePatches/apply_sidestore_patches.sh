@@ -44,6 +44,10 @@ echo "==> Applying minimuxer dual-stack IPv6 + 10.7.0.1 loopback patch"
 git -C "$TARGET_DIR/Dependencies/minimuxer" apply --check "$SCRIPT_DIR/minimuxer-f7799c48-dualstack-loopback.patch"
 git -C "$TARGET_DIR/Dependencies/minimuxer" apply "$SCRIPT_DIR/minimuxer-f7799c48-dualstack-loopback.patch"
 
+echo "==> Applying minimuxer Wi-Fi-or-utun network check patch (cellular + Shadowrocket loopback)"
+git -C "$TARGET_DIR/Dependencies/minimuxer" apply --check "$SCRIPT_DIR/minimuxer-f7799c48-wifi-utun.patch"
+git -C "$TARGET_DIR/Dependencies/minimuxer" apply "$SCRIPT_DIR/minimuxer-f7799c48-wifi-utun.patch"
+
 echo "==> Applying SideStore tiered portal fallback & preservation patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-memory-entitlement-fallback.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-memory-entitlement-fallback.patch"

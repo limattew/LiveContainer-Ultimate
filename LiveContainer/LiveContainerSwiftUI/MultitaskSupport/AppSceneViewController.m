@@ -36,9 +36,8 @@
     self = [super initWithNibName:nil bundle:nil];
     self.delegate = delegate;
     // zh11: 插件(如 LCFloatingMenu)多任务启动时可能传 nil bundleId/dataUUID, 防崩
+    // zh35: 静默取消, 不再弹错误框打扰用户
     if (!bundleId.length || !dataUUID.length) {
-        NSError* nilError = [NSError errorWithDomain:@"LiveContainer" code:11 userInfo:@{NSLocalizedDescriptionKey: @"缺少应用或容器标识, 已取消多任务启动"}];
-        [delegate appSceneVC:self didInitializeWithError:nilError];
         return nil;
     }
     self.dataUUID = dataUUID;

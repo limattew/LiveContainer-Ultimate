@@ -10,429 +10,10 @@ import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-class SearchContext: ObservableObject {
-    @Published var query: String = ""
-    @Published var debouncedQuery: String = ""
-    @Published var isTyping: Bool = false
-
-    private var cancellables = Set<AnyCancellable>()
-
-    init() {
-        // zh28: 输入一变化就进入「搜索中」并保持到结果更新后,
-        // 避免搜索聚焦/输入/结果刷新时列表 spring 动画叠加卡顿
-        $query
-            .sink { [weak self] _ in if self?.isTyping == false { self?.isTyping = true } } // zh29: 避免重复发布触发整页重绘
-            .store(in: &cancellables)
-        $query
-            .debounce(for: .seconds(0.2), scheduler: DispatchQueue.main)
-            .sink { [weak self] value in
-                if self?.isTyping == false { self?.isTyping = true }
-                if self?.debouncedQuery != value { self?.debouncedQuery = value }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    if self?.isTyping == true { self?.isTyping = false }
-                }
-            }
-            .store(in: &cancellables)
-    }
-}
-
-// zh27: 全局动画优化——统一原生 spring 曲线与克制时长,尊重「减少动态效果」
-enum LCAnim {
-    static let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-    static let quick = Animation.spring(response: 0.24, dampingFraction: 0.9)
-    static let fade = Animation.easeInOut(duration: 0.28)
-}
-
-struct LCPressableButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var pressedScale: CGFloat = 0.92
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? pressedScale : 1)
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : LCAnim.quick, value: configuration.isPressed)
-    }
-}
-
-struct AppReplaceOption : Hashable {
-    var isReplace: Bool
-    var nameOfFolderToInstall: String
-    var appToReplace: LCAppModel?
-}
-
-private struct LCBuiltInAnimeLauncherView: UIViewControllerRepresentable {
-    // zh33: 系统 searchable 已去掉,插件头部搜索框是唯一搜索入口,
-    // 不再有 isSearching 过渡/双框问题。
-    final class Coordinator {
-        var lastToolbarSweep = Date.distantPast // zh29: 全树清扫节流
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
-    }
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        if let cls = NSClassFromString("LCATLauncherViewController") as? UIViewController.Type {
-            Self.neutralizePluginToolbarLayout(cls)
-            let vc = cls.init()
-            Self.scheduleRemovePluginToolbar(in: vc)
-            return vc
-        }
-        return UIViewController()
-    }
-
-    // zh21: zh20 只 removeFromSuperview 不够——插件在 layout 时(layoutHeaderButtons)
-    // 会把 headerGlassBar 重新 addSubview 回来,所以工具栏还在。
-    // 先把插件重排工具栏的两个方法换成空实现,再按属性名直接移除 headerGlassBar。
-    private static var toolbarLayoutNeutralized = false
-    private static var isFixingPluginLayout = false
-    // zh30: 点搜索时「中间卡一下再上去」——键盘弹出动画期间插件重排把头部
-    // 重置到顶部,我们的纠正瞬间跳变回去,与键盘动画曲线打架,看起来先停顿
-    // 再上移。记录键盘动画时长/曲线,动画窗口内的纠正改用同一曲线平滑过渡。
-    private static var keyboardAnimEnd = Date.distantPast
-    private static var keyboardAnimDuration: TimeInterval = 0.25
-    private static var keyboardAnimCurve: UIView.AnimationCurve = .easeInOut
-    private static var keyboardObserverInstalled = false
-    static func installKeyboardObserver() {
-        guard !keyboardObserverInstalled else { return }
-        keyboardObserverInstalled = true
-        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillHideNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
-                let info = note.userInfo
-                let duration = (info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
-                let curveRaw = (info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 7
-                Self.keyboardAnimDuration = max(duration, 0.1)
-                Self.keyboardAnimCurve = UIView.AnimationCurve(rawValue: curveRaw) ?? .easeInOut
-                Self.keyboardAnimEnd = Date().addingTimeInterval(duration + 0.05)
-            }
-        }
-    }
-    // zh31: zh30 每帧 layout 都新开一个 UIView.animate 纠正,动画互相叠加
-    // 打断,反而两段感;且网格 contentInset 每帧改会触发 collectionView
-    // 全部 cell 重新 layout + 玻璃头部 backdrop 实时模糊重绘,展开/收回都卡。
-    // 改为:键盘动画期间头部同步纠正(只改 frame,不开动画,成本低);
-    // 网格完全冻结(inset/offset 不动),动画结束后一次性纠正。
-    static var isKeyboardAnimating: Bool { keyboardAnimEnd.timeIntervalSinceNow > 0.03 }
-    private static var gridFixScheduled = false
-    static func scheduleGridFixAfterKeyboard(in vc: UIViewController, root: UIView) {
-        guard !gridFixScheduled else { return }
-        gridFixScheduled = true
-        let delay = max(keyboardAnimEnd.timeIntervalSinceNow, 0.05) + 0.02
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc, weak root] in
-            gridFixScheduled = false
-            guard let vc, let root, root.window != nil else { return }
-            fixHeaderPosition(in: vc, root: root)
-            fixGridPosition(in: vc, root: root)
-        }
-    }
-    static func neutralizePluginToolbarLayout(_ cls: AnyClass) {
-        guard !toolbarLayoutNeutralized else { return }
-        toolbarLayoutNeutralized = true
-        installKeyboardObserver()
-        for name in ["layoutHeaderButtons", "updateHeaderEditingButtonsVisibility"] {
-            let sel = NSSelectorFromString(name)
-            guard let method = class_getInstanceMethod(cls, sel) else { continue }
-            let block: @convention(block) (AnyObject) -> Void = { _ in }
-            method_setImplementation(method, imp_implementationWithBlock(block))
-        }
-        // zh24: zh23 只靠定时循环(0~8 秒)下移头部,但插件自己有
-        // viewDidLayoutSubviews + syncWithHostNavigationGeometry,每次 layout
-        // 都按宿主顶栏几何把标题/搜索框 frame 改回去(顶栏已隐藏 => 顶到
-        // 状态栏),定时纠正被覆盖,真机截图搜索框仍压时钟/灵动岛。
-        // 改为包装插件的 viewDidLayoutSubviews:原布局跑完后立刻纠正头部
-        // 与网格位置,之后每次重排都会再纠正,不再被覆盖。
-        let layoutSel = NSSelectorFromString("viewDidLayoutSubviews")
-        if let method = class_getInstanceMethod(cls, layoutSel) {
-            let originalIMP = method_getImplementation(method)
-            typealias LayoutFunc = @convention(c) (AnyObject, Selector) -> Void
-            let original = unsafeBitCast(originalIMP, to: LayoutFunc.self)
-            let block: @convention(block) (AnyObject) -> Void = { obj in
-                original(obj, layoutSel)
-                guard !Self.isFixingPluginLayout,
-                      let vc = obj as? UIViewController,
-                      let root = vc.viewIfLoaded else { return }
-                Self.isFixingPluginLayout = true
-                defer { Self.isFixingPluginLayout = false }
-                Self.fixHeaderPosition(in: vc, root: root)
-                Self.fixGridPosition(in: vc, root: root)
-            }
-            method_setImplementation(method, imp_implementationWithBlock(block))
-        }
-    }
-
-    // zh21: 真删除插件 App 页工具栏行(布局/JIT/主题)
-    static func scheduleRemovePluginToolbar(in vc: UIViewController) {
-        for delay in [0.0, 0.5, 2.0] { // zh29: 7 次全树清扫减到 3 次
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak vc] in
-                guard let vc, let root = vc.viewIfLoaded else { return }
-                // 按插件属性名直接拿工具栏视图移除,并置空引用防复活
-                if vc.responds(to: NSSelectorFromString("headerGlassBar")),
-                   let bar = vc.value(forKey: "headerGlassBar") as? UIView {
-                    bar.removeFromSuperview()
-                    vc.setValue(nil, forKey: "headerGlassBar")
-                }
-                removePluginToolbar(in: root, rootWidth: root.bounds.width)
-                fixHeaderPosition(in: vc, root: root)
-                fixGridPosition(in: vc, root: root)
-            }
-        }
-    }
-
-    // zh23: zh22 隐藏宿主顶栏后,插件标题/搜索框顶进状态栏与灵动岛重叠
-    // (真机截图:搜索框压在时钟上、标题被盖)。把插件头部整体下移到安全区下方;
-    // 只在仍重叠时下移,插件重排后本循环会再纠正,不会累积下移。
-    // zh29: layout 钩子在键盘动画期间每帧触发,KVC 查属性很贵。
-    // 用关联对象缓存头部/网格视图弱引用,失效(superview 为空)才重查。
-    private final class WeakViewBox { weak var view: UIView?; init(_ v: UIView) { view = v } }
-    private static var headerCacheKey: UInt8 = 0
-    private static var gridCacheKey: UInt8 = 0
-    static func cachedHeaderViews(in vc: UIViewController) -> [UIView] {
-        if let boxes = objc_getAssociatedObject(vc, &headerCacheKey) as? [WeakViewBox] {
-            let views = boxes.compactMap { $0.view }.filter { $0.superview != nil }
-            if views.count == boxes.count, !views.isEmpty { return views }
-        }
-        var views: [UIView] = []
-        for name in ["consoleTitleLabel", "searchGlassWrap", "categoryScrollView"] {
-            guard vc.responds(to: NSSelectorFromString(name)),
-                  let v = vc.value(forKey: name) as? UIView, v.superview != nil else { continue }
-            views.append(v)
-        }
-        objc_setAssociatedObject(vc, &headerCacheKey, views.map(WeakViewBox.init), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        return views
-    }
-
-    static func fixHeaderPosition(in vc: UIViewController, root: UIView) {
-        let safeTop = root.safeAreaInsets.top
-        guard safeTop > 0 else { return } // zh33: 头部常驻不隐藏
-        let headerViews = cachedHeaderViews(in: vc).filter { !$0.isHidden && $0.alpha > 0.01 && $0.bounds.height > 0 }
-        guard !headerViews.isEmpty else { return }
-        let headerTop = headerViews.map { $0.convert($0.bounds, to: root).minY }.min() ?? 0
-        // zh26: 用户要求第二个布局(插件布局)整体下移约 28pt:搜索框/分类行
-        // 一起下移,网格由 fixGridPosition 跟随头部底部;底栏不动。
-        // desiredTop 只是下限,插件每次重排后按差值纠正,不会累积下移。
-        let desiredTop = safeTop + 8 + 28
-        guard headerTop < desiredTop - 1 else { return }
-        let delta = desiredTop - headerTop
-        // zh31: 同步纠正不开动画——插件每帧重置、我们每帧拉回,视觉上静止;
-        // 开动画反而每帧叠加新动画造成两段感。
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for v in headerViews {
-            let dyInParent = v.superview.map { $0.convert(CGPoint(x: 0, y: delta), from: root).y - $0.convert(CGPoint.zero, from: root).y } ?? delta
-            v.frame.origin.y += dyInParent
-        }
-        CATransaction.commit()
-    }
-
-    // zh22: zh21 空实现 layoutHeaderButtons 后,插件不再给 collectionView 设置
-    // 顶部 inset,App 网格顶到标题/搜索框下面重叠。手动把网格下移到搜索框下方。
-    static func fixGridPosition(in vc: UIViewController, root: UIView) {
-        // zh31: 键盘动画期间冻结网格——改 contentInset 会让全部 cell 每帧
-        // 重新 layout,玻璃背景 backdrop 模糊也每帧重绘。延到动画结束一次纠正。
-        if isKeyboardAnimating {
-            scheduleGridFixAfterKeyboard(in: vc, root: root)
-            return
-        }
-        let collection: UIScrollView
-        if let box = objc_getAssociatedObject(vc, &gridCacheKey) as? WeakViewBox,
-           let cached = box.view as? UIScrollView, cached.superview != nil {
-            collection = cached
-        } else {
-            guard vc.responds(to: NSSelectorFromString("collectionView")),
-                  let found = vc.value(forKey: "collectionView") as? UIScrollView,
-                  found.superview != nil else { return }
-            objc_setAssociatedObject(vc, &gridCacheKey, WeakViewBox(found), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            collection = found
-        }
-        var headerBottom: CGFloat = 0
-        for v in cachedHeaderViews(in: vc) where !v.isHidden && v.alpha > 0.01 && v.bounds.height > 0 {
-            headerBottom = max(headerBottom, v.convert(v.bounds, to: root).maxY)
-        }
-        guard headerBottom > 0 else { return }
-        let collectionTop = collection.convert(collection.bounds, to: root).minY
-        let desiredInset = max(0, headerBottom + 12 - collectionTop)
-        let oldInset = collection.contentInset.top
-        guard abs(desiredInset - oldInset) > 1 else { return }
-        let wasAtTop = collection.contentOffset.y <= -oldInset + 1
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        collection.contentInset.top = desiredInset
-        collection.verticalScrollIndicatorInsets.top = desiredInset
-        if wasAtTop {
-            collection.contentOffset.y = -desiredInset
-        }
-        CATransaction.commit()
-    }
-
-    static func allTexts(in view: UIView) -> [String] {
-        var out: [String] = []
-        if let btn = view as? UIButton, let t = btn.currentTitle ?? btn.titleLabel?.text { out.append(t) }
-        if let lbl = view as? UILabel, let t = lbl.text { out.append(t) }
-        if let l = view.accessibilityLabel { out.append(l) }
-        for sub in view.subviews { out += allTexts(in: sub) }
-        return out
-    }
-
-    static func removePluginToolbar(in view: UIView, rootWidth: CGFloat) {
-        for sub in view.subviews {
-            let h = sub.bounds.height, w = sub.bounds.width
-            if h >= 24, h <= 140, w >= rootWidth * 0.55 {
-                let texts = allTexts(in: sub).joined(separator: " ")
-                let hits = ["布局", "JIT", "主题"].filter { texts.contains($0) }.count
-                if hits >= 2 {
-                    // zh21: 从视图层级彻底移除,不留隐藏视图/空行
-                    sub.removeFromSuperview()
-                    continue
-                }
-            }
-            removePluginToolbar(in: sub, rootWidth: rootWidth)
-        }
-    }
-
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        // zh29: 原来每次 SwiftUI 更新都排 7 个定时器全树递归找工具栏,
-        // 是搜索卡顿主因。工具栏删除方法已被中和、不会复活,清扫节流
-        // 到 4 秒一次足够兜底。zh33: 无系统搜索栏,不再有搜索过渡处理,
-        // 插件头部常驻,键盘弹出/收回头部与网格位置稳定。
-        if Date().timeIntervalSince(context.coordinator.lastToolbarSweep) > 4 {
-            context.coordinator.lastToolbarSweep = Date()
-            Self.scheduleRemovePluginToolbar(in: uiViewController)
-        }
-    }
-
-    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
-        let suspendSel = NSSelectorFromString("suspendForBackgroundOrMultitask:")
-        if uiViewController.responds(to: suspendSel) {
-            let imp = uiViewController.method(for: suspendSel)
-            typealias SuspendFunc = @convention(c) (AnyObject, Selector, Bool) -> Void
-            let fn = unsafeBitCast(imp, to: SuspendFunc.self)
-            fn(uiViewController, suspendSel, false)
-        }
-        let restoreSel = NSSelectorFromString("restoreHostBarsIfNeeded")
-        if uiViewController.responds(to: restoreSel) {
-            uiViewController.perform(restoreSel)
-        }
-    }
-}
-
-// zh36: 苹果桌面渐变色抽成共用来源。原来渐变只画在网格 ZStack 里,
-// 网格在宿主标题/搜索框下方,ignoresSafeArea 也只能撑满网格自身区域,
-// 顶部导航+大标题+搜索一带露宿主黑底、与下面渐变有分界(真机截图)。
-// 现在整页(标题/搜索/网格)共用同一层渐变背景,顶部与下面同色。
-private enum LCThemeGradient {
-    // zh26: 苹果桌面背景渐变跟随插件主题,不再写死紫色/粉色。
-    // 颜色来源与插件设置同一处:LCATSettingsStore.shared.activePreset
-    // (LCATThemePreset 的 canvasTopColor/canvasBottomColor),中间色用
-    // store.resolvedPrimaryColor(含用户自定义主色)。底栏为超薄毛玻璃,
-    // 渐变透过底栏显示,故底栏颜色随之一起变。插件未加载时回退旧渐变。
-    static var colors: [Color] {
-        let fallback = [Color(red:0.13,green:0.16,blue:0.38), Color(red:0.45,green:0.20,blue:0.55), Color(red:0.85,green:0.35,blue:0.45)]
-        _ = LCBuiltInModulesManager.loadAnimeThemeIfNeeded()
-        guard let cls = NSClassFromString("LCATSettingsStore") as? NSObject.Type,
-              cls.responds(to: Selector(("shared"))),
-              let store = cls.perform(Selector(("shared")))?.takeUnretainedValue() as? NSObject,
-              store.responds(to: NSSelectorFromString("activePreset")),
-              let preset = store.value(forKey: "activePreset") as? NSObject else { return fallback }
-        func color(_ obj: NSObject, _ key: String) -> Color? {
-            guard obj.responds(to: NSSelectorFromString(key)),
-                  let ui = obj.value(forKey: key) as? UIColor else { return nil }
-            return Color(uiColor: ui)
-        }
-        guard let top = color(preset, "canvasTopColor"),
-              let bottom = color(preset, "canvasBottomColor") else { return fallback }
-        let mid = color(store, "resolvedPrimaryColor") ?? color(preset, "primaryColor") ?? top
-        return [top, mid, bottom]
-    }
-}
-
-// zh36: 苹果桌面时隐藏导航栏自身背景,让整页渐变透到状态栏/标题区,
-// 不再露黑色导航底。只在该布局启用,不影响其他页面。
-private struct LCHiddenNavBarBackground: ViewModifier {
-    let enabled: Bool
-    func body(content: Content) -> some View {
-        if enabled, #available(iOS 16.0, *) {
-            content.toolbarBackground(.hidden, for: .navigationBar)
-        } else {
-            content
-        }
-    }
-}
-
-// zh17: 苹果主屏幕式布局：4列 squircle 图标+名称、壁纸渐变、页码点、Dock
-private struct LCAppleHomeGridView: View {
-    let apps: [LCAppModel]
-    var animationsEnabled: Bool = true // zh28: 搜索期间关动画防卡
-    var showsBackground: Bool = true // zh36: 整页背景已由父层铺时关掉内层,避免双层渐变相位差出分界
-    let darkModeIcon: Bool
-    let onTap: (LCAppModel) -> Void
-    @State private var page = 0
-    @State private var themeRevision = 0
-    private let perPage = 24
-    private var pages: [[LCAppModel]] {
-        stride(from: 0, to: max(apps.count,1), by: perPage).map { Array(apps[$0..<min($0+perPage, apps.count)]) }
-    }
-    private var themeGradientColors: [Color] {
-        _ = themeRevision
-        return LCThemeGradient.colors
-    }
-    var body: some View {
-        ZStack {
-            if showsBackground {
-                LinearGradient(colors: themeGradientColors, startPoint:.topLeading, endPoint:.bottomTrailing)
-                    .ignoresSafeArea()
-                    .animation(animationsEnabled ? LCAnim.fade : nil, value: themeRevision) // zh27 渐变过渡;zh28 搜索时关
-            }
-            VStack(spacing: 10) {
-                TabView(selection: $page) {
-                    ForEach(Array(pages.enumerated()), id: \.offset) { idx, pageApps in
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 4), spacing: 22) {
-                            ForEach(pageApps, id: \.self) { app in
-                                Button { onTap(app) } label: {
-                                    VStack(spacing: 5) {
-                                        IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage())
-                                            .frame(width: 60, height: 60)
-                                            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                                        Text(app.displayName)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.white)
-                                            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .buttonStyle(LCPressableButtonStyle()) // zh27: 图标按压缩放反馈
-                            }
-                        }
-                        .padding(.horizontal, 22)
-                        .padding(.top, 16)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .tag(idx)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                if pages.count > 1 {
-                    HStack(spacing: 7) {
-                        ForEach(0..<pages.count, id: \.self) { i in
-                            Capsule().fill(.white.opacity(i == page ? 0.95 : 0.4))
-                                .frame(width: i == page ? 18 : 7, height: 7) // zh27: 页码点弹性伸缩
-                        }
-                    }
-                    .animation(animationsEnabled ? LCAnim.spring : nil, value: page) // zh28 搜索时关
-                }
-            }
-        }
-        // zh26: 插件换主题/改主色时同步刷新渐变
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCATSettingsDidChangeNotification"))) { _ in
-            themeRevision += 1
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.lcanimetheme.settingsDidChange"))) { _ in
-            themeRevision += 1
-        }
-    }
-}
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
-    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0 // zh18: 0=插件原布局 1=苹果桌面
+    @AppStorage(LCKeys.appLayoutStyle) private var lcAppLayoutStyle = 0 // zh18: 0=插件原布局 1=苹果桌面
     // ipa choosing stuff
     @State var choosingIPA = false
     @State var errorShow = false
@@ -441,9 +22,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     // ipa installing stuff
     @State var installprogressVisible = false
     // zh20: 一键全部更新队列(逐个装,自动覆盖同 bundle)
-    @State private var pendingInstallURLs: [URL] = []
-    @State private var processingInstallQueue = false
-    @State private var autoReplaceInstall = false
+    @State var pendingInstallURLs: [URL] = []
+    @State var processingInstallQueue = false
+    @State var autoReplaceInstall = false
     @State var installProgressPercentage : Float = 0.0
     @State var installObserver : NSKeyValueObservation?
     
@@ -455,7 +36,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @StateObject private var webViewUrlInput = InputHelper()
     
     @EnvironmentObject var downloadHelper: DownloadHelper
-    @StateObject private var installUrlInput = InputHelper()
+    @StateObject var installUrlInput = InputHelper()
     
     @State private var jitLog = ""
     @StateObject private var jitAlert = YesNoHelper()
@@ -474,11 +55,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var customSortViewPresent = false
     
-    @EnvironmentObject private var sharedModel : SharedModel
+    @EnvironmentObject var sharedModel : SharedModel
+    @EnvironmentObject private var navigation: NavigationModel
     @EnvironmentObject private var sharedAppSortManager : LCAppSortManager
     
-    @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
+    @AppStorage(LCKeys.multitaskMode, store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
+    @AppStorage(LCKeys.darkModeIcon, store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) private var builtInAnimeThemeEnabled = true
     @AppStorage(LCBeautify.themeKey) private var beautifyTheme = 0
     @AppStorage(LCBeautify.gradientKey) private var beautifyGradient = true
@@ -600,10 +182,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                     .ignoresSafeArea()
                                     .animation(searchActive ? nil : LCAnim.fade, value: appleHomeThemeRevision)
                             }
-                            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCATSettingsDidChangeNotification"))) { _ in
+                            .onReceive(NotificationCenter.default.publisher(for: LCNotificationNames.animeThemeSettingsDidChangeLegacy)) { _ in
                                 appleHomeThemeRevision += 1
                             }
-                            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.lcanimetheme.settingsDidChange"))) { _ in
+                            .onReceive(NotificationCenter.default.publisher(for: LCNotificationNames.animeThemeSettingsDidChange)) { _ in
                                 appleHomeThemeRevision += 1
                             }
                         } else {
@@ -634,7 +216,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         .animation(listAnimation, value: filteredApps)
 
                         VStack {
-                            if LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+                            if LCUtils.appGroupUserDefault.bool(forKey: LCKeys.strictHiding) {
                                 if sharedModel.isHiddenAppUnlocked {
                                     LazyVStack {
                                         HStack {
@@ -689,7 +271,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                 .onTapGesture(count: 3) {
                                     Task { await authenticateUser() }
                                 }
-                        }.animation(listAnimation, value: LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding"))
+                        }.animation(listAnimation, value: LCUtils.appGroupUserDefault.bool(forKey: LCKeys.strictHiding))
 
                         if sharedModel.multiLCStatus == 2 {
                             Text("lc.appList.manageInPrimaryTip".loc).foregroundStyle(.gray).padding()
@@ -930,20 +512,20 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         .onAppear() {
             if !isViewAppeared {
-                if let webpageUrlStr = UserDefaults.standard.string(forKey: "webPageToOpen") {
+                if let webpageUrlStr = UserDefaults.standard.string(forKey: LCKeys.webPageToOpen) {
                     Task { await openWebView(urlString: webpageUrlStr) }
-                    UserDefaults.standard.set(nil, forKey: "webPageToOpen")
+                    UserDefaults.standard.set(nil, forKey: LCKeys.webPageToOpen)
                 }
                 
-                guard sharedModel.selectedTab == .apps, let link = sharedModel.deepLink else { return }
-                sharedModel.deepLink = nil
+                guard navigation.selectedTab == .apps, let link = navigation.deepLink else { return }
+                navigation.deepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
             }
         }
-        .onChange(of: sharedModel.deepLink) { link in
-            guard sharedModel.selectedTab == .apps, let link else { return }
-            sharedModel.deepLink = nil
+        .onChange(of: navigation.deepLink) { link in
+            guard navigation.selectedTab == .apps, let link else { return }
+            navigation.deepLink = nil
             handleURL(url: link)
         }
         .onDrop(of: [.url], isTargeted: nil) { providers in
@@ -1056,7 +638,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         if urlToOpen.scheme != "https" && urlToOpen.scheme != "http" {
             var appToLaunch : LCAppModel? = nil
             var appListsToConsider = [sharedModel.apps]
-            if sharedModel.isHiddenAppUnlocked || !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+            if sharedModel.isHiddenAppUnlocked || !LCUtils.appGroupUserDefault.bool(forKey: LCKeys.strictHiding) {
                 appListsToConsider.append(sharedModel.hiddenApps)
             }
             appLoop:
@@ -1115,394 +697,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     
     // zh20: 逐个处理一键全部更新队列
-    func processInstallQueue() async {
-        guard !processingInstallQueue else { return }
-        processingInstallQueue = true
-        while !pendingInstallURLs.isEmpty {
-            let url = pendingInstallURLs.removeFirst()
-            await installFromUrl(urlStr: url.absoluteString)
-        }
-        processingInstallQueue = false
-        autoReplaceInstall = false
-    }
-
-    func startInstallApp(_ fileUrl:URL) async {
-        do {
-            self.installprogressVisible = true
-            try await installIpaFile(fileUrl)
-            try FileManager.default.removeItem(at: fileUrl)
-        } catch {
-            errorInfo = error.localizedDescription
-            errorShow = true
-            self.installprogressVisible = false
-        }
-    }
-    
-    nonisolated func decompress(_ path: String, _ destination: String ,_ progress: Progress) async -> Int32 {
-        extract(path, destination, progress)
-    }
-    
-    func installIpaFile(_ url:URL) async throws {
-        let fm = FileManager()
-        
-        let installProgress = Progress.discreteProgress(totalUnitCount: 100)
-        self.installProgressPercentage = 0.0
-        self.installObserver = installProgress.observe(\.fractionCompleted) { p, v in
-            DispatchQueue.main.async {
-                self.installProgressPercentage = Float(p.fractionCompleted)
-            }
-        }
-        let decompressProgress = Progress.discreteProgress(totalUnitCount: 100)
-        installProgress.addChild(decompressProgress, withPendingUnitCount: 80)
-        let payloadPath = fm.temporaryDirectory.appendingPathComponent("Payload")
-        if fm.fileExists(atPath: payloadPath.path) {
-            try fm.removeItem(at: payloadPath)
-        }
-        
-        // decompress
-        guard await decompress(url.path, fm.temporaryDirectory.path, decompressProgress) == 0 else {
-            throw "lc.appList.urlFileIsNotIpaError".loc
-        }
-
-        let payloadContents = try fm.contentsOfDirectory(atPath: payloadPath.path)
-        var appBundleName : String? = nil
-        for fileName in payloadContents {
-            if fileName.hasSuffix(".app") {
-                appBundleName = fileName
-                break
-            }
-        }
-        guard let appBundleName = appBundleName else {
-            throw "lc.appList.bundleNotFondError".loc
-        }
-
-        let appFolderPath = payloadPath.appendingPathComponent(appBundleName)
-        
-        guard let newAppInfo = LCAppInfo(bundlePath: appFolderPath.path) else {
-            throw "lc.appList.infoPlistCannotReadError".loc
-        }
-
-        var appRelativePath = "\(newAppInfo.bundleIdentifier()!.sanitizeNonACSII()).app"
-        var outputFolder = LCPath.bundlePath.appendingPathComponent(appRelativePath)
-        var appToReplace : LCAppModel? = nil
-        // Folder exist! show alert for user to choose which bundle to replace
-        var sameBundleIdApp = sharedModel.apps.filter { app in
-            return app.appInfo.bundleIdentifier()! == newAppInfo.bundleIdentifier()
-        }
-        if sameBundleIdApp.count == 0 {
-            sameBundleIdApp = sharedModel.hiddenApps.filter { app in
-                return app.appInfo.bundleIdentifier()! == newAppInfo.bundleIdentifier()
-            }
-            
-            // we found a hidden app, we need to authenticate before proceeding
-            if sameBundleIdApp.count > 0 && !sharedModel.isHiddenAppUnlocked {
-                do {
-                    if !(try await LCUtils.authenticateUser()) {
-                        self.installprogressVisible = false
-                        return
-                    }
-                } catch {
-                    errorInfo = error.localizedDescription
-                    errorShow = true
-                    self.installprogressVisible = false
-                    return
-                }
-            }
-            
-        }
-        
-        if fm.fileExists(atPath: outputFolder.path) || sameBundleIdApp.count > 0 {
-            appRelativePath = "\(newAppInfo.bundleIdentifier()!)_\(Int(CFAbsoluteTimeGetCurrent())).app"
-            
-            self.installOptions = [AppReplaceOption(isReplace: false, nameOfFolderToInstall: appRelativePath)]
-            
-            for app in sameBundleIdApp {
-                self.installOptions.append(AppReplaceOption(isReplace: true, nameOfFolderToInstall: app.appInfo.relativeBundlePath, appToReplace: app))
-            }
-
-            // zh20: 一键全部更新时自动选覆盖,不逐个弹窗
-            let autoChosen = autoReplaceInstall ? self.installOptions.first(where: { $0.isReplace }) : nil
-            let chosenOption: AppReplaceOption?
-            if let autoChosen { chosenOption = autoChosen } else { chosenOption = await installReplaceAlert.open() }
-            guard let installOptionChosen = chosenOption else {
-                // user cancelled
-                self.installprogressVisible = false
-                try fm.removeItem(at: payloadPath)
-                return
-            }
-            
-            if let appToReplace = installOptionChosen.appToReplace, appToReplace.uiIsShared {
-                outputFolder = LCPath.lcGroupBundlePath.appendingPathComponent(installOptionChosen.nameOfFolderToInstall)
-            } else {
-                outputFolder = LCPath.bundlePath.appendingPathComponent(installOptionChosen.nameOfFolderToInstall)
-            }
-            appRelativePath = installOptionChosen.nameOfFolderToInstall
-            appToReplace = installOptionChosen.appToReplace
-            if installOptionChosen.isReplace {
-                try fm.removeItem(at: outputFolder)
-            }
-        }
-        // Move it!
-        try fm.moveItem(at: appFolderPath, to: outputFolder)
-        let finalNewApp = LCAppInfo(bundlePath: outputFolder.path)
-        finalNewApp?.relativeBundlePath = appRelativePath
-        
-        guard let finalNewApp else {
-            errorInfo = "lc.appList.appInfoInitError".loc
-            errorShow = true
-            return
-        }
-        
-        // patch and sign it
-        var signError : String? = nil
-        var signSuccess = false
-        await withUnsafeContinuation({ c in
-            if appToReplace?.uiDontSign ?? false || LCUtils.appGroupUserDefault.bool(forKey: "LCDontSignApp") {
-                finalNewApp.dontSign = true
-            }
-            finalNewApp.patchExecAndSignIfNeed(completionHandler: { success, error in
-                signError = error
-                signSuccess = success
-                c.resume()
-            }, progressHandler: { signProgress in
-                installProgress.addChild(signProgress!, withPendingUnitCount: 20)
-            }, forceSign: false)
-        })
-        
-        // we leave it unsigned even if signing failed
-        if let signError {
-            if signSuccess {
-                errorInfo = "\("lc.appList.signSuccessWithError".loc)\n\n\(signError)"
-            } else {
-                errorInfo = signError.loc
-            }
-            errorShow = true
-        }
-        
-        if let appToReplace {
-            LCAppModel.copy(fromApp: appToReplace, toAppInfo: finalNewApp)
-        } else {
-            // enable SDK version spoof by defalut
-            finalNewApp.spoofSDKVersion = true
-        }
-        finalNewApp.installationDate = Date.now
-        
-        DispatchQueue.main.async {
-            if let appToReplace {
-                let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
-                
-                if appToReplace.uiIsHidden {
-                    sharedModel.hiddenApps.removeAll { $0 == appToReplace }
-                    sharedModel.hiddenApps.append(newAppModel)
-                } else {
-                    sharedModel.apps.removeAll { $0 == appToReplace }
-                    sharedModel.apps.append(newAppModel)
-                }
-
-            } else {
-                let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
-                sharedModel.apps.append(newAppModel)
-                
-                // add url schemes
-                if let urlSchemes = finalNewApp.urlSchemes(), urlSchemes.count > 0 {
-                    UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
-                        .addObjects(from: urlSchemes as! [Any])
-                }
-            }
-
-            self.installprogressVisible = false
-        }
-    }
-    
-    func startInstallFromUrl() async {
-        guard let installUrlStr = await installUrlInput.open(), installUrlStr.count > 0 else {
-            return
-        }
-        if let url = URL(string:installUrlStr), url.scheme?.lowercased() == "itms-services" {
-            await installFromPlist(urlStr: installUrlStr)
-            return
-        }
-        await installFromUrl(urlStr: installUrlStr)
-    }
-    
-    func installFromPlist(urlStr: String) async {
-        if self.installprogressVisible {
-            return
-        }
-        
-        if sharedModel.multiLCStatus == 2 {
-            errorInfo = "lc.appList.manageInPrimaryTip".loc
-            errorShow = true
-            return
-        }
-        
-        var plistUrlStr = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        if plistUrlStr.lowercased().hasPrefix("itms-services://") {
-            if let urlComponents = URLComponents(string: plistUrlStr),
-               let queryItems = urlComponents.queryItems,
-               let urlParam = queryItems.first(where: { $0.name == "url" })?.value {
-                plistUrlStr = urlParam
-            } else {
-                errorInfo = "lc.appList.plistInvalidError".loc
-                errorShow = true
-                return
-            }
-        }
-        
-        guard let plistUrl = URL(string: plistUrlStr) else {
-            errorInfo = "lc.appList.urlInvalidError".loc
-            errorShow = true
-            return
-        }
-        
-        do {
-            let (data, _) = try await URLSession.shared.data(from: plistUrl)
-            
-            guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
-                  let items = plist["items"] as? [[String: Any]],
-                  let firstItem = items.first,
-                  let assets = firstItem["assets"] as? [[String: Any]] else {
-                errorInfo = "lc.appList.plistParseError".loc
-                errorShow = true
-                return
-            }
-            
-            var ipaUrlStr: String?
-            for asset in assets {
-                if let kind = asset["kind"] as? String, kind == "software-package",
-                   let url = asset["url"] as? String {
-                    ipaUrlStr = url
-                    break
-                }
-            }
-            
-            guard let ipaUrlStr else {
-                errorInfo = "lc.appList.plistNoIpaError".loc
-                errorShow = true
-                return
-            }
-            
-            await installFromUrl(urlStr: ipaUrlStr)
-            
-        } catch {
-            errorInfo = error.localizedDescription
-            errorShow = true
-        }
-    }
-    
-    func installFromUrl(urlStr: String) async {
-        // ignore any install request if we are installing another app
-        if self.installprogressVisible {
-            return
-        }
-        
-        if sharedModel.multiLCStatus == 2 {
-            errorInfo = "lc.appList.manageInPrimaryTip".loc
-            errorShow = true
-            return
-        }
-        
-        guard var installUrl = URL(string: urlStr) else {
-            errorInfo = "lc.appList.urlInvalidError".loc
-            errorShow = true
-            return
-        }
-        
-        self.installprogressVisible = true
-        defer {
-            self.installprogressVisible = false
-        }
-        
-        if installUrl.isFileURL {
-            // install from local, we directly call local install method
-            let fileExtension = installUrl.pathExtension.lowercased()
-            if fileExtension != "ipa" && fileExtension != "tipa" {
-                errorInfo = "lc.appList.urlFileIsNotIpaError".loc
-                errorShow = true
-                return
-            }
-            
-            let fm = FileManager.default
-            var didStartAccessing = false
-            if !fm.isReadableFile(atPath: installUrl.path),
-               let bookmarkData = LCUtils.appGroupUserDefault.data(forKey: "LCLaunchExtensionFileBookmark") {
-                do {
-                    var isStale = false
-                    let resolvedURL = try URL(
-                        resolvingBookmarkData: bookmarkData,
-                        options: URL.BookmarkResolutionOptions(rawValue: 1 << 10),
-                        relativeTo: nil,
-                        bookmarkDataIsStale: &isStale
-                    )
-                    installUrl = resolvedURL
-                    didStartAccessing = resolvedURL.startAccessingSecurityScopedResource()
-                } catch {
-                    errorInfo =  "Failed to resolve shared IPA bookmark: \(error.localizedDescription)"
-                    errorShow = true
-                    return
-                }
-            }
-
-            if !fm.isReadableFile(atPath: installUrl.path) && !didStartAccessing {
-                didStartAccessing = installUrl.startAccessingSecurityScopedResource()
-            }
-
-            if !fm.isReadableFile(atPath: installUrl.path) && !didStartAccessing {
-                errorInfo = "lc.appList.ipaAccessError".loc
-                errorShow = true
-                return
-            }
-            
-            defer {
-                if didStartAccessing {
-                    installUrl.stopAccessingSecurityScopedResource()
-                }
-            }
-            
-            do {
-                try await installIpaFile(installUrl)
-            } catch {
-                errorInfo = error.localizedDescription
-                errorShow = true
-            }
-            
-            do {
-                // delete ipa if it's in inbox
-                var shouldDelete = false
-                if let documentsDirectory = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-                    let inboxURL = documentsDirectory.appendingPathComponent("Inbox")
-                    shouldDelete = installUrl.deletingLastPathComponent().standardizedFileURL == inboxURL.standardizedFileURL
-                }
-                if shouldDelete {
-                    try fm.removeItem(at: installUrl)
-                }
-            } catch {
-                errorInfo = error.localizedDescription
-                errorShow = true
-            }
-            return
-        }
-        
-        do {
-            let fileManager = FileManager.default
-            let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(installUrl.lastPathComponent)
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try fileManager.removeItem(at: destinationURL)
-            }
-            
-            try await downloadHelper.download(url: installUrl, to: destinationURL)
-            if downloadHelper.cancelled {
-                return
-            }
-            try await installIpaFile(destinationURL)
-            try fileManager.removeItem(at: destinationURL)
-        } catch {
-            errorInfo = error.localizedDescription
-            errorShow = true
-        }
-        
-    }
     
     func removeApp(app: LCAppModel) {
         DispatchQueue.main.async {
@@ -1525,7 +719,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 if !sharedModel.hiddenApps.contains(app) {
                     sharedModel.hiddenApps.append(app)
                 }
-                UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
+                UserDefaults.lcShared().mutableArrayValue(forKey: LCKeys.guestURLSchemes)
                     .removeObjects(in: app.appInfo.urlSchemes() as! [Any])
             } else {
                 sharedModel.hiddenApps.removeAll { now in
@@ -1534,7 +728,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 if !sharedModel.apps.contains(app) {
                     sharedModel.apps.append(app)
                 }
-                UserDefaults.lcShared().mutableArrayValue(forKey: "LCGuestURLSchemes")
+                UserDefaults.lcShared().mutableArrayValue(forKey: LCKeys.guestURLSchemes)
                     .addObjects(from: app.appInfo.urlSchemes() as! [Any])
             }
             
@@ -1556,7 +750,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 break
             }
         }
-        if appFound == nil && !LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
+        if appFound == nil && !LCUtils.appGroupUserDefault.bool(forKey: LCKeys.strictHiding) {
             for app in sharedModel.hiddenApps {
                 if app.appInfo.relativeBundlePath == bundleId {
                     appFound = app
@@ -1619,8 +813,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     func jitLaunch(withScript script: String, appName: String, classicMode: UInt) async {
         let defaults = LCUtils.appGroupUserDefault
-        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
-            ? defaults.integer(forKey: "LCJITEnablerType")
+        let rawEnabler = defaults.object(forKey: LCKeys.jITEnablerType) != nil
+            ? defaults.integer(forKey: LCKeys.jITEnablerType)
             : LCEditionInfo.defaultJITEnabler.rawValue
         let externalInstalled = await MainActor.run { LCUtils.isExternalStikDebugInstalled() }
         if let enabler = JITEnablerType(rawValue: rawEnabler),
@@ -1630,8 +824,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 failureMessage = msg
             }
             if !ok {
-                UserDefaults.standard.removeObject(forKey: "selected")
-                UserDefaults.standard.removeObject(forKey: "selectedContainer")
+                UserDefaults.standard.removeObject(forKey: LCKeys.selected)
+                UserDefaults.standard.removeObject(forKey: LCKeys.selectedContainer)
                 await MainActor.run {
                     self.errorInfo = failureMessage.isEmpty ? "内置 StikJIT / StikDebug 启动前检查失败。" : failureMessage
                     self.errorShow = true
@@ -1650,12 +844,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     self.jitLog += "\(newMsg)\n"
                 }}
             }
-            guard let _ = JITEnablerType(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCJITEnablerType")) else {
+            guard let _ = JITEnablerType(rawValue: LCUtils.appGroupUserDefault.integer(forKey: LCKeys.jITEnablerType)) else {
                 return
             }
         }
         guard let result = await jitAlert.open(), result else {
-            UserDefaults.standard.removeObject(forKey: "selected")
+            UserDefaults.standard.removeObject(forKey: LCKeys.selected)
             enableJITTask.cancel()
             return
         }
@@ -1665,8 +859,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     func jitLaunch(withPID pid: Int, withScript script: String? = nil, appName: String) async {
         let defaults = LCUtils.appGroupUserDefault
-        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
-            ? defaults.integer(forKey: "LCJITEnablerType")
+        let rawEnabler = defaults.object(forKey: LCKeys.jITEnablerType) != nil
+            ? defaults.integer(forKey: LCKeys.jITEnablerType)
             : LCEditionInfo.defaultJITEnabler.rawValue
         let externalInstalled = await MainActor.run { LCUtils.isExternalStikDebugInstalled() }
         if let enabler = JITEnablerType(rawValue: rawEnabler),
@@ -1677,7 +871,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 $0.appInfo.displayName() == appName || $0.appInfo.bundleIdentifier() == appName
             }
             let appForceScript = (matchedModel?.appInfo.info()?["lcForceJITScript"] as? Bool) ?? false
-            let forceScript = appForceScript || defaults.bool(forKey: "LCStikJITForceScript")
+            let forceScript = appForceScript || defaults.bool(forKey: LCKeys.stikJITForceScript)
             var resolvedScript = script ?? ""
             if resolvedScript == "auto" || resolvedScript.isEmpty {
                 let bundleDirName = matchedModel?.appInfo.bundlePath().map {
@@ -1814,7 +1008,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         
         if url.scheme == "sidestore" && UserDefaults.sideStoreExist() {
-            UserDefaults.standard.setValue(url.absoluteString, forKey: "launchAppUrlScheme")
+            UserDefaults.standard.setValue(url.absoluteString, forKey: LCKeys.launchAppUrlScheme)
             LCUtils.openSideStore(delegate: self)
             return
         }

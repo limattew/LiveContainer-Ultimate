@@ -238,8 +238,8 @@ extension LCUtils {
         guard let groupUserDefaults = UserDefaults(suiteName: LCSharedUtils.appGroupID()) else {
             return false
         }
-        let rawJITEnabler = groupUserDefaults.object(forKey: "LCJITEnablerType") != nil
-            ? groupUserDefaults.integer(forKey: "LCJITEnablerType")
+        let rawJITEnabler = groupUserDefaults.object(forKey: LCKeys.jITEnablerType) != nil
+            ? groupUserDefaults.integer(forKey: LCKeys.jITEnablerType)
             : LCEditionInfo.defaultJITEnabler.rawValue
         guard let jitEnabler = JITEnablerType(rawValue: rawJITEnabler) else {
             return false
@@ -322,7 +322,7 @@ extension LCUtils {
                 return false
             }
             await MainActor.run {
-                UserDefaults.standard.set(true, forKey: "LCUseBuiltInStikJITForNextLaunch")
+                UserDefaults.standard.set(true, forKey: LCKeys.useBuiltInStikJITForNextLaunch)
                 LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
                 LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
             }
@@ -331,8 +331,8 @@ extension LCUtils {
         
         if(jitEnabler == .SideJITServer){
             guard
-                  let sideJITServerAddress = groupUserDefaults.string(forKey: "LCSideJITServerAddress"),
-                  let deviceUDID = groupUserDefaults.string(forKey: "LCDeviceUDID"),
+                  let sideJITServerAddress = groupUserDefaults.string(forKey: LCKeys.sideJITServerAddress),
+                  let deviceUDID = groupUserDefaults.string(forKey: LCKeys.deviceUDID),
                   !sideJITServerAddress.isEmpty && !deviceUDID.isEmpty else {
                 return false
             }
@@ -355,7 +355,7 @@ extension LCUtils {
             
             return false
         } else if (jitEnabler == .JITStreamerEBLegacy) {
-            var JITStresmerEBAddress = groupUserDefaults.string(forKey: "LCSideJITServerAddress") ?? ""
+            var JITStresmerEBAddress = groupUserDefaults.string(forKey: LCKeys.sideJITServerAddress) ?? ""
             if JITStresmerEBAddress.isEmpty {
                 JITStresmerEBAddress = "http://[fd00::]:9172"
             }
@@ -451,9 +451,9 @@ extension LCUtils {
                 }
                 
                 let launchURL = URL(string: "\(freeScheme)://open-url?url=\(encodedStr)")!
-                LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
-                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
-                LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+                LCUtils.appGroupUserDefault.set(freeScheme, forKey: LCKeys.launchExtensionScheme)
+                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: LCKeys.launchExtensionBundleID)
+                LCUtils.appGroupUserDefault.set(Date.now, forKey: LCKeys.launchExtensionLaunchDate)
                 onServerMessage?("JIT acquisition will continue in another LiveContainer.")
                 
                 await UIApplication.shared.open(launchURL)
@@ -512,9 +512,9 @@ extension LCUtils {
                 }
                 
                 launchURL = URL(string: "\(freeScheme)://open-url?url=\(encodedStr)")!
-                LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
-                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
-                LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+                LCUtils.appGroupUserDefault.set(freeScheme, forKey: LCKeys.launchExtensionScheme)
+                LCUtils.appGroupUserDefault.set(appToLaunch.appInfo.relativeBundlePath, forKey: LCKeys.launchExtensionBundleID)
+                LCUtils.appGroupUserDefault.set(Date.now, forKey: LCKeys.launchExtensionLaunchDate)
                 onServerMessage?("JIT acquisition will continue in another LiveContainer.")
                 
             } else {

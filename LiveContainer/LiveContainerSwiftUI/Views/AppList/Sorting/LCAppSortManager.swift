@@ -61,7 +61,7 @@ class LCAppSortManager: ObservableObject {
     
     static var shared: LCAppSortManager = LCAppSortManager()
     
-    @AppStorage("LCAppSortType", store: LCUtils.appGroupUserDefault) var appSortType: AppSortType = .defaultOrder {
+    @AppStorage(LCKeys.appSortType, store: LCUtils.appGroupUserDefault) var appSortType: AppSortType = .defaultOrder {
         didSet {
             self.sortedApps = self.getSortedApps(DataManager.shared.model.apps, sortType: self.appSortType, customSortOrder: self.customSortOrder)
             if DataManager.shared.model.isHiddenAppUnlocked {
@@ -72,7 +72,7 @@ class LCAppSortManager: ObservableObject {
 
     @Published var customSortOrder: [String] {
         didSet {
-            LCUtils.appGroupUserDefault.set(customSortOrder, forKey: "LCCustomSortOrder")
+            LCUtils.appGroupUserDefault.set(customSortOrder, forKey: LCKeys.customSortOrder)
         }
     }
     
@@ -83,7 +83,7 @@ class LCAppSortManager: ObservableObject {
     // MARK: - Initialization
     
     init() {
-        self.customSortOrder = LCUtils.appGroupUserDefault.array(forKey: "LCCustomSortOrder") as? [String] ?? []
+        self.customSortOrder = LCUtils.appGroupUserDefault.array(forKey: LCKeys.customSortOrder) as? [String] ?? []
         
         DataManager.shared.model.$apps
             .sink { newValue in

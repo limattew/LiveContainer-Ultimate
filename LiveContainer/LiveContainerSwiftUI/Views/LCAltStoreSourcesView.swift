@@ -162,7 +162,7 @@ final class AltStoreSourcesViewModel: ObservableObject {
         hasLoadedSources = true
         loadStoredSources()
         // zh6 防卡：缓存 30 分钟内不自动全量刷新，先显示缓存
-        let last = UserDefaults.standard.double(forKey: "LCAltStoreLastRefresh")
+        let last = UserDefaults.standard.double(forKey: LCKeys.altStoreLastRefresh)
         if Date().timeIntervalSince1970 - last > 1800 {
             Task { await refreshAllSources() }
         }
@@ -204,7 +204,7 @@ final class AltStoreSourcesViewModel: ObservableObject {
                 group.addTask { await self.refreshSource(url: url) }
             }
         }
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "LCAltStoreLastRefresh")
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: LCKeys.altStoreLastRefresh)
         isRefreshingAll = false
     }
     
@@ -521,6 +521,7 @@ struct LCSourcesView: View {
     @State private var isManagingSources = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @EnvironmentObject private var navigation: NavigationModel
     
     @State private var isViewAppeared = false
     @State private var selectedSection = 0 // 0 软件源 1 插件库 2 更新
@@ -659,18 +660,18 @@ struct LCSourcesView: View {
         .searchable(text: $searchContext.query, placement: .navigationBarDrawer(displayMode: .always))
 
         .onAppear {
-            if sharedModel.selectedTab == .sources {
+            if navigation.selectedTab == .sources {
                 viewModel.loadSourcesIfNeeded()
             }
             expandedSources = []
             if !isViewAppeared {
-                guard sharedModel.selectedTab == .sources, let link = sharedModel.deepLink else { return }
-                sharedModel.deepLink = nil
+                guard navigation.selectedTab == .sources, let link = navigation.deepLink else { return }
+                navigation.deepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
             }
         }
-        .onChange(of: sharedModel.selectedTab) { tab in
+        .onChange(of: navigation.selectedTab) { tab in
             if tab == .sources {
                 viewModel.loadSourcesIfNeeded()
             }
@@ -679,9 +680,9 @@ struct LCSourcesView: View {
             let newSet = Set(newSources.map { $0.id })
             expandedSources = expandedSources.intersection(newSet)
         }
-        .onChange(of: sharedModel.deepLink) { link in
-            guard sharedModel.selectedTab == .sources, let link else { return }
-            sharedModel.deepLink = nil
+        .onChange(of: navigation.deepLink) { link in
+            guard navigation.selectedTab == .sources, let link else { return }
+            navigation.deepLink = nil
             handleURL(url: link)
         }
     }
@@ -739,7 +740,7 @@ struct LCSourcesView: View {
             return
         }
         withAnimation {
-            DataManager.shared.model.selectedTab = .apps
+            navigation.selectedTab = .apps
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["url": downloadURL])
@@ -753,7 +754,7 @@ struct LCSourcesView: View {
     private func installAll(apps: [AltStoreSourceApp]) {
         let urls = apps.compactMap { $0.latestVersion?.downloadURL }
         guard !urls.isEmpty else { return }
-        withAnimation { DataManager.shared.model.selectedTab = .apps }
+        withAnimation { navigation.selectedTab = .apps }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             NotificationCenter.default.post(name: NSNotification.InstallAppNotification, object: ["urls": urls])
         }
@@ -779,7 +780,7 @@ struct LCSourcesView: View {
                     }
                 }
                 if let sourceUrl {
-                    DataManager.shared.model.selectedTab = .sources
+                    navigation.selectedTab = .sources
                     Task { await handleAddSource(sourceUrl) }
                 }
             }
@@ -1102,7 +1103,7 @@ private struct LCSourceAppBanner: View {
     let source: AltStoreSource
     let installAction: (AltStoreSourceApp) -> Void
     
-    @AppStorage("dynamicColors") private var dynamicColors = true
+    @AppStorage(LCKeys.dynamicColors) private var dynamicColors = true
     @Environment(\.colorScheme) var colorScheme
     
     private var primaryColor: Color {

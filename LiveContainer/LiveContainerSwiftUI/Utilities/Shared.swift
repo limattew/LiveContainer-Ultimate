@@ -55,10 +55,13 @@ struct LCPath {
     }
 }
 
-class SharedModel: ObservableObject {
+// MVVM: 导航状态自 SharedModel 拆出, selectedTab/deepLink 必须同对象(深链先写 tab 再写 link 的时序契约)
+class NavigationModel: ObservableObject {
     @Published var selectedTab: LCTabIdentifier = .apps
     @Published var deepLink: URL?
-    
+}
+
+class SharedModel: ObservableObject {
     @Published var isHiddenAppUnlocked = false
     @Published var developerMode = false
     // 0 = current liveContainer is the primary one,
@@ -108,6 +111,8 @@ class SharedModel: ObservableObject {
 class DataManager {
     static let shared = DataManager()
     let model = SharedModel()
+    let navigation = NavigationModel()
+    private init() {}
 }
 
 class AlertHelper<T> : ObservableObject {

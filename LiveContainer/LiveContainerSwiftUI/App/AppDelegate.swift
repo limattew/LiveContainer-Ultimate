@@ -7,13 +7,13 @@ import Intents
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? ) -> Bool {
         LCOnDevicePairingController.shared.registerBackgroundTask()
         application.shortcutItems = nil
-        UserDefaults.standard.removeObject(forKey: "LCNeedToAcquireJIT")
+        UserDefaults.standard.removeObject(forKey: LCKeys.needToAcquireJIT)
         
         NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             // Fix launching app if user opens JIT waiting dialog and kills the app. Won't trigger normally.
-            if DataManager.shared.model.isJITModalOpen && !UserDefaults.standard.bool(forKey: "LCKeepSelectedWhenQuit"){
-                UserDefaults.standard.removeObject(forKey: "selected")
-                UserDefaults.standard.removeObject(forKey: "selectedContainer")
+            if DataManager.shared.model.isJITModalOpen && !UserDefaults.standard.bool(forKey: LCKeys.keepSelectedWhenQuit){
+                UserDefaults.standard.removeObject(forKey: LCKeys.selected)
+                UserDefaults.standard.removeObject(forKey: LCKeys.selectedContainer)
             }
         }
         
@@ -23,13 +23,13 @@ import Intents
             class_getInstanceMethod(UIApplication.self, #selector(UIApplication.hook_requestSceneSessionActivation(_:userActivity:options:errorHandler:)))!)
 
         // remove symbol caches if user upgraded iOS
-        if let lastIOSBuildVersion = LCUtils.appGroupUserDefault.string(forKey: "LCLastIOSBuildVersion"),
+        if let lastIOSBuildVersion = LCUtils.appGroupUserDefault.string(forKey: LCKeys.lastIOSBuildVersion),
            let currentVersion = UIDevice.current.buildVersion,
            lastIOSBuildVersion == currentVersion {
             
         } else {
-            LCUtils.appGroupUserDefault.removeObject(forKey: "symbolOffsetCache")
-            LCUtils.appGroupUserDefault.setValue(UIDevice.current.buildVersion, forKey: "LCLastIOSBuildVersion")
+            LCUtils.appGroupUserDefault.removeObject(forKey: LCKeys.symbolOffsetCache)
+            LCUtils.appGroupUserDefault.setValue(UIDevice.current.buildVersion, forKey: LCKeys.lastIOSBuildVersion)
         }
         
         return true

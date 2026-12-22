@@ -14,6 +14,7 @@ struct LCTabView: View {
     @State var errorInfo = ""
     
     @EnvironmentObject var sharedModel : SharedModel
+    @EnvironmentObject private var navigation: NavigationModel
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @State var shouldToggleMainWindowOpen = false
     @Environment(\.scenePhase) var scenePhase
@@ -32,8 +33,8 @@ struct LCTabView: View {
     }
 
     var body: some View {
-        TabView(selection: $sharedModel.selectedTab) {
-            if DataManager.shared.model.multiLCStatus != 2 {
+        TabView(selection: $navigation.selectedTab) {
+            if sharedModel.multiLCStatus != 2 {
                 LCSourcesView()
                     .tabItem {
                         Label("lc.tabView.sources".loc, systemImage: "books.vertical.fill")
@@ -45,7 +46,7 @@ struct LCTabView: View {
                     Label("lc.tabView.apps".loc, systemImage: "square.stack.3d.up.fill")
                 }
                 .tag(LCTabIdentifier.apps)
-            if DataManager.shared.model.multiLCStatus != 2 {
+            if sharedModel.multiLCStatus != 2 {
                 LCTweaksView()
                     .tabItem{
                         Label("lc.tabView.tweaks".loc, systemImage: "wrench.and.screwdriver.fill")
@@ -53,7 +54,7 @@ struct LCTabView: View {
                     .tag(LCTabIdentifier.tweaks)
             }
             
-            if DataManager.shared.model.multiLCStatus != 2 {
+            if sharedModel.multiLCStatus != 2 {
                 LCRenewalView()
                     .tabItem {
                         Label("续签", systemImage: "arrow.triangle.2.circlepath.circle.fill")
@@ -92,7 +93,7 @@ struct LCTabView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if #available(iOS 16.0, *) {
-                            if let log = UserDefaults.lcShared().url(forKey: "LC32BitTranslationLayerLogFile") {
+                            if let log = UserDefaults.lcShared().url(forKey: LCKeys.lC32BitTranslationLayerLogFile) {
                                 ShareLink(item: log)
                             } else {
                                 ShareLink(item: errorInfo)
@@ -120,9 +121,9 @@ struct LCTabView: View {
                     UserDefaults.standard.set(idx, forKey: LCBeautify.themeKey)
                     beautifyTheme = idx
                 }
-                if arg == "--lc-verify-tab=settings" { sharedModel.selectedTab = .settings }
-                if arg == "--lc-verify-tab=apps" { sharedModel.selectedTab = .apps }
-                if arg == "--lc-verify-tab=renewal" { sharedModel.selectedTab = .renewal }
+                if arg == "--lc-verify-tab=settings" { navigation.selectedTab = .settings }
+                if arg == "--lc-verify-tab=apps" { navigation.selectedTab = .apps }
+                if arg == "--lc-verify-tab=renewal" { navigation.selectedTab = .renewal }
             }
         }
         .task {
@@ -136,7 +137,7 @@ struct LCTabView: View {
         .onReceive(pub) { out in
             if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
                 if shouldToggleMainWindowOpen {
-                    DataManager.shared.model.mainWindowOpened = false
+                    sharedModel.mainWindowOpened = false
                 }
             }
         }
@@ -163,12 +164,12 @@ struct LCTabView: View {
     func dispatchURL(url: URL) {
         repeat {
             if url.isFileURL {
-                sharedModel.selectedTab = .apps
+                navigation.selectedTab = .apps
                 break
             }
             let incomingScheme = url.scheme?.lowercased() ?? ""
             if incomingScheme == "sidestore" || incomingScheme == "stikdebug" || incomingScheme == "stikjit" {
-                sharedModel.selectedTab = .apps
+                navigation.selectedTab = .apps
                 break
             }
             
@@ -178,18 +179,18 @@ struct LCTabView: View {
             
             switch host {
             case "livecontainer-launch", "install", "open-web-page", "open-url":
-                sharedModel.selectedTab = .apps
+                navigation.selectedTab = .apps
             case "certificate":
-                sharedModel.selectedTab = .settings
+                navigation.selectedTab = .settings
             case "source":
-                sharedModel.selectedTab = .sources
+                navigation.selectedTab = .sources
             default:
                 return
             }
             
         } while(false)
 
-        sharedModel.deepLink = url
+        navigation.deepLink = url
     }
 
     func handleForwardedMultitaskJITURL(url: URL) {
@@ -238,7 +239,7 @@ struct LCTabView: View {
         }
         let hostScheme = LCUtils.appUrlScheme() ?? "livecontainer"
         let docPath = LCPath.docPath.path
-        let forceScript = explicitForce || !script.isEmpty || defaults.bool(forKey: "LCStikJITForceScript")
+        let forceScript = explicitForce || !script.isEmpty || defaults.bool(forKey: LCKeys.stikJITForceScript)
         let finalScript = script
         DispatchQueue.global(qos: .userInitiated).async {
             let err = NSExtension.spawnStikJIT(
@@ -258,28 +259,28 @@ struct LCTabView: View {
     }
     
     func closeDuplicatedWindow() {
-        if let session = sceneDelegate.window?.windowScene?.session, DataManager.shared.model.mainWindowOpened {
+        if let session = sceneDelegate.window?.windowScene?.session, sharedModel.mainWindowOpened {
             UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { e in
                 print(e)
             }
         } else {
             shouldToggleMainWindowOpen = true
         }
-        DataManager.shared.model.mainWindowOpened = true
+        sharedModel.mainWindowOpened = true
     }
     
     func checkLastLaunchError() {
-        var errorStr = UserDefaults.standard.string(forKey: "error")
+        var errorStr = UserDefaults.standard.string(forKey: LCKeys.error)
         
-        if errorStr == nil && UserDefaults.standard.bool(forKey: "SigningInProgress") {
+        if errorStr == nil && UserDefaults.standard.bool(forKey: LCKeys.signingInProgress) {
             errorStr = "lc.signer.crashDuringSignErr".loc
-            UserDefaults.standard.removeObject(forKey: "SigningInProgress")
+            UserDefaults.standard.removeObject(forKey: LCKeys.signingInProgress)
         }
         
         guard let errorStr else {
             return
         }
-        UserDefaults.standard.removeObject(forKey: "error")
+        UserDefaults.standard.removeObject(forKey: LCKeys.error)
         errorInfo = errorStr
         crashReportShow = true
     }
@@ -289,8 +290,8 @@ struct LCTabView: View {
     }
     
     func checkTeamId() {
-        if let certificateTeamId = UserDefaults.standard.string(forKey: "LCCertificateTeamId") {
-            if DataManager.shared.model.multiLCStatus != 2 {
+        if let certificateTeamId = UserDefaults.standard.string(forKey: LCKeys.certificateTeamId) {
+            if sharedModel.multiLCStatus != 2 {
                 return
             }
             
@@ -311,7 +312,7 @@ struct LCTabView: View {
             return
         }
         
-        if DataManager.shared.model.multiLCStatus == 2 {
+        if sharedModel.multiLCStatus == 2 {
             guard let primaryLCTeamId = Bundle.main.infoDictionary?["PrimaryLiveContainerTeamId"] as? String else {
                 print("Unable to find PrimaryLiveContainerTeamId")
                 return
@@ -322,16 +323,16 @@ struct LCTabView: View {
                 return
             }
         }
-        UserDefaults.standard.set(currentTeamId, forKey: "LCCertificateTeamId")
+        UserDefaults.standard.set(currentTeamId, forKey: LCKeys.certificateTeamId)
     }
     
     func checkAndSaveBundleId() {
-        if DataManager.shared.model.multiLCStatus == 2 {
+        if sharedModel.multiLCStatus == 2 {
             let scheme = UserDefaults.lcAppUrlScheme() ?? ""
             LCUtils.appGroupUserDefault.set(Bundle.main.bundleIdentifier, forKey: "LCBundleID.\(scheme)")
         }
         
-        if UserDefaults.standard.bool(forKey: "LCBundleIdChecked") {
+        if UserDefaults.standard.bool(forKey: LCKeys.bundleIdChecked) {
             return
         }
         
@@ -356,7 +357,7 @@ struct LCTabView: View {
             errorInfo = "lc.settings.bundleIdMismatch %@ %@".localizeWithFormat(bundleId, correctBundleId)
             errorShow = true
         }
-        UserDefaults.standard.set(true, forKey: "LCBundleIdChecked")
+        UserDefaults.standard.set(true, forKey: LCKeys.bundleIdChecked)
     }
     
     func checkGetTaskAllow() {
@@ -372,7 +373,7 @@ struct LCTabView: View {
         if sharedModel.multiLCStatus == 2 {
             return
         }
-        if LCUtils.appGroupUserDefault.object(forKey: "LCLaunchExtensionPrivateDocBookmark") != nil {
+        if LCUtils.appGroupUserDefault.object(forKey: LCKeys.launchExtensionPrivateDocBookmark) != nil {
             return
         }
         
@@ -381,6 +382,6 @@ struct LCTabView: View {
             errorShow = true
             return
         }
-        LCUtils.appGroupUserDefault.set(bookmark, forKey: "LCLaunchExtensionPrivateDocBookmark")
+        LCUtils.appGroupUserDefault.set(bookmark, forKey: LCKeys.launchExtensionPrivateDocBookmark)
     }
 }

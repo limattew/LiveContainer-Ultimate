@@ -70,37 +70,38 @@ struct LCSettingsView: View {
     @StateObject private var certificateImportFileAlert = AlertHelper<URL>()
     @StateObject private var certificateImportPasswordAlert = InputHelper()
     
-    @AppStorage("LCFrameShortcutIcons") var frameShortIcon = false
-    @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
-    @AppStorage("LCOpenWebPageWithoutAsking") var silentOpenWebPage = false
-    @AppStorage("LCDontSignApp", store: LCUtils.appGroupUserDefault) var dontSignApp = false
-    @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
-    @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
+    @AppStorage(LCKeys.frameShortcutIcons) var frameShortIcon = false
+    @AppStorage(LCKeys.switchAppWithoutAsking) var silentSwitchApp = false
+    @AppStorage(LCKeys.openWebPageWithoutAsking) var silentOpenWebPage = false
+    @AppStorage(LCKeys.dontSignApp, store: LCUtils.appGroupUserDefault) var dontSignApp = false
+    @AppStorage(LCKeys.strictHiding, store: LCUtils.appGroupUserDefault) var strictHiding = false
+    @AppStorage(LCKeys.dynamicColors, store: LCUtils.appGroupUserDefault) var dynamicColors = true
+    @AppStorage(LCKeys.darkModeIcon, store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
-    @AppStorage("LCSideJITServerAddress", store: LCUtils.appGroupUserDefault) var sideJITServerAddress : String = ""
-    @AppStorage("LCDeviceUDID", store: LCUtils.appGroupUserDefault) var deviceUDID: String = ""
-    @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var JITEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
+    @AppStorage(LCKeys.sideJITServerAddress, store: LCUtils.appGroupUserDefault) var sideJITServerAddress : String = ""
+    @AppStorage(LCKeys.deviceUDID, store: LCUtils.appGroupUserDefault) var deviceUDID: String = ""
+    @AppStorage(LCKeys.jITEnablerType, store: LCUtils.appGroupUserDefault) var JITEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
     
     @State var store : Store = .Unknown
     
-    @AppStorage("LCLoadTweaksToSelf") var injectToLCItelf = false
+    @AppStorage(LCKeys.loadTweaksToSelf) var injectToLCItelf = false
     @AppStorage(LCBeautify.themeKey) var beautifyTheme = 0
     @AppStorage(LCBeautify.iconRadiusKey) var beautifyIconRadius = 14.0
     @AppStorage(LCBeautify.cardRadiusKey) var beautifyCardRadius = 16.0
     @AppStorage(LCBeautify.gradientKey) var beautifyGradient = true
     @AppStorage(LCBuiltInModulesManager.animeThemeEnabledKey) var builtInAnimeThemeEnabled = true
     @AppStorage(LCBuiltInModulesManager.modHubEnabledKey) var builtInModHubEnabled = true
-    @AppStorage("LCIgnoreJITOnLaunch") var ignoreJITOnLaunch = false
-    @AppStorage("LCSelected32BitEmulator", store: LCUtils.appGroupUserDefault) var selected32BitEmulator : String = ""
-    @AppStorage("LCKeepSelectedWhenQuit") var keepSelectedWhenQuit = false
-    @AppStorage("LCWaitForDebugger") var waitForDebugger = false
-    @AppStorage("LCSharePrivateDataWithLiveProcess") var sharePrivateDataWithLiveProcess = false
-    @AppStorage("BKNoWatchdogs") var disableLiveProcessWatchdog = false
+    @AppStorage(LCKeys.ignoreJITOnLaunch) var ignoreJITOnLaunch = false
+    @AppStorage(LCKeys.selected32BitEmulator, store: LCUtils.appGroupUserDefault) var selected32BitEmulator : String = ""
+    @AppStorage(LCKeys.keepSelectedWhenQuit) var keepSelectedWhenQuit = false
+    @AppStorage(LCKeys.waitForDebugger) var waitForDebugger = false
+    @AppStorage(LCKeys.sharePrivateDataWithLiveProcess) var sharePrivateDataWithLiveProcess = false
+    @AppStorage(LCKeys.bKNoWatchdogs) var disableLiveProcessWatchdog = false
     
     @EnvironmentObject private var sharedModel : SharedModel
+    @EnvironmentObject private var navigation: NavigationModel
     @ObservedObject private var sortManager = LCAppSortManager.shared
-    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0
+    @AppStorage(LCKeys.appLayoutStyle) private var lcAppLayoutStyle = 0
     @State private var customSortPresent = false
     
     @State private var isViewAppeared = false
@@ -748,13 +749,13 @@ struct LCSettingsView: View {
         .onAppear() {
             refreshPairingStatusAsync()
             if !isViewAppeared {
-                guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
-                sharedModel.deepLink = nil
+                guard navigation.selectedTab == .settings, let link = navigation.deepLink else { return }
+                navigation.deepLink = nil
                 handleURL(url: link)
                 isViewAppeared = true
             }
         }
-        .onChange(of: sharedModel.selectedTab) { newTab in
+        .onChange(of: navigation.selectedTab) { newTab in
             if newTab == .settings {
                 refreshPairingStatusAsync()
             }
@@ -762,9 +763,9 @@ struct LCSettingsView: View {
         .onChange(of: JITEnabler) { _ in
             refreshPairingStatusAsync()
         }
-        .onChange(of: sharedModel.deepLink) { link in
-            guard sharedModel.selectedTab == .settings, let link else { return }
-            sharedModel.deepLink = nil
+        .onChange(of: navigation.deepLink) { link in
+            guard navigation.selectedTab == .settings, let link else { return }
+            navigation.deepLink = nil
             handleURL(url: link)
         }
     }
@@ -862,7 +863,7 @@ struct LCSettingsView: View {
     }
     
     func resetSymbolOffsets() {
-        LCUtils.appGroupUserDefault.removeObject(forKey: "symbolOffsetCache")
+        LCUtils.appGroupUserDefault.removeObject(forKey: LCKeys.symbolOffsetCache)
     }
     
     func presentFLEXOverlay() {
@@ -897,12 +898,12 @@ struct LCSettingsView: View {
             return
         }
 
-        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(certificatePassword, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: "LCCertificateUpdateDate")
+        LCUtils.appGroupUserDefault.set(certificateData, forKey: LCKeys.certificateData)
+        LCUtils.appGroupUserDefault.set(certificatePassword, forKey: LCKeys.certificatePassword)
+        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: LCKeys.certificateUpdateDate)
         certificateDataFound = true
 
-        UserDefaults.standard.set(LCSharedUtils.appGroupID(), forKey: "LCAppGroupID")
+        UserDefaults.standard.set(LCSharedUtils.appGroupID(), forKey: LCKeys.appGroupID)
     }
     
     func importCertificateFromSideStore() async {
@@ -976,9 +977,9 @@ struct LCSettingsView: View {
         await UIApplication.shared.open(url)
     }
     func onSideStoreCertificateCallback(certificateData: Data, password: String) {
-        LCUtils.appGroupUserDefault.set(certificateData, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(password, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: "LCCertificateUpdateDate")
+        LCUtils.appGroupUserDefault.set(certificateData, forKey: LCKeys.certificateData)
+        LCUtils.appGroupUserDefault.set(password, forKey: LCKeys.certificatePassword)
+        LCUtils.appGroupUserDefault.set(NSDate.now, forKey: LCKeys.certificateUpdateDate)
         certificateDataFound = true
     }
     
@@ -987,12 +988,12 @@ struct LCSettingsView: View {
             return
         }
 
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateData")
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificatePassword")
-        LCUtils.appGroupUserDefault.set(nil, forKey: "LCCertificateUpdateDate")
+        LCUtils.appGroupUserDefault.set(nil, forKey: LCKeys.certificateData)
+        LCUtils.appGroupUserDefault.set(nil, forKey: LCKeys.certificatePassword)
+        LCUtils.appGroupUserDefault.set(nil, forKey: LCKeys.certificateUpdateDate)
         certificateDataFound = false
 
-        UserDefaults.standard.set(nil, forKey: "LCAppGroupID")
+        UserDefaults.standard.set(nil, forKey: LCKeys.appGroupID)
     }
     
     func nukeSideStore() async {
@@ -1090,7 +1091,7 @@ final class LCATSettingsBridge: ObservableObject {
 }
 
 struct LCATAllSettingsView: View {
-    @AppStorage("lcAppLayoutStyle") private var lcAppLayoutStyle = 0 // zh20: 苹果桌面开关放插件设置里
+    @AppStorage(LCKeys.appLayoutStyle) private var lcAppLayoutStyle = 0 // zh20: 苹果桌面开关放插件设置里
     @StateObject private var b = LCATSettingsBridge()
     @State private var importTarget: (subdir: String, key: String?, appendKey: String?)? = nil
     @State private var showImporter = false

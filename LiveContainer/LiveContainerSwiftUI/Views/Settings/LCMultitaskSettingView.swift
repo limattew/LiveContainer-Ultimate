@@ -8,17 +8,17 @@
 import SwiftUI
 
 struct LCMultitaskSettingView: View {
-    @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
-    @AppStorage("LCLaunchInMultitaskMode") var launchInMultitaskMode = false
-    @AppStorage("LCLaunchMultitaskMaximized") var launchMultitaskMaximized = false
-    @AppStorage("LCMultitaskBottomWindowBar", store: LCUtils.appGroupUserDefault) var bottomWindowBar = false
-    @AppStorage("LCAutoEndPiP", store: LCUtils.appGroupUserDefault) var autoEndPiP = false
-    @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
-    @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
-    @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
-    @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
-    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
-    @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
+    @AppStorage(LCKeys.multitaskMode, store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
+    @AppStorage(LCKeys.launchInMultitaskMode) var launchInMultitaskMode = false
+    @AppStorage(LCKeys.launchMultitaskMaximized) var launchMultitaskMaximized = false
+    @AppStorage(LCKeys.multitaskBottomWindowBar, store: LCUtils.appGroupUserDefault) var bottomWindowBar = false
+    @AppStorage(LCKeys.autoEndPiP, store: LCUtils.appGroupUserDefault) var autoEndPiP = false
+    @AppStorage(LCKeys.skipTerminatedScreen, store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
+    @AppStorage(LCKeys.restartTerminatedApp, store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
+    @AppStorage(LCKeys.maxOneAppOnStage, store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
+    @AppStorage(LCKeys.dockWidth, store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
+    @AppStorage(LCKeys.hideCollapsedDock, store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
+    @AppStorage(LCKeys.redirectURLToHost, store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
     var body: some View {
         List {

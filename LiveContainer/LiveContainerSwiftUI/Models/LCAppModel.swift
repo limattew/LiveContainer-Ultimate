@@ -164,7 +164,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         get {
             if #available(iOS 16.0, *) {
                 return uiIsMultitaskModeSpecificed == .yes ||
-                (uiIsMultitaskModeSpecificed == .default && UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode"))
+                (uiIsMultitaskModeSpecificed == .default && UserDefaults.standard.bool(forKey: LCKeys.launchInMultitaskMode))
             } else {
                 return false
             }
@@ -297,13 +297,13 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
                     shouldBreak = true
                 }
                 if let freeScheme {
-                    LCUtils.appGroupUserDefault.set(freeScheme, forKey: "LCLaunchExtensionScheme")
-                    LCUtils.appGroupUserDefault.set(self.appInfo.relativeBundlePath, forKey: "LCLaunchExtensionBundleID")
-                    LCUtils.appGroupUserDefault.set(uiSelectedContainer?.folderName, forKey: "LCLaunchExtensionContainerName")
+                    LCUtils.appGroupUserDefault.set(freeScheme, forKey: LCKeys.launchExtensionScheme)
+                    LCUtils.appGroupUserDefault.set(self.appInfo.relativeBundlePath, forKey: LCKeys.launchExtensionBundleID)
+                    LCUtils.appGroupUserDefault.set(uiSelectedContainer?.folderName, forKey: LCKeys.launchExtensionContainerName)
                     if let urlStr {
-                        LCUtils.appGroupUserDefault.set(urlStr, forKey: "LCLaunchExtensionLaunchURL")
+                        LCUtils.appGroupUserDefault.set(urlStr, forKey: LCKeys.launchExtensionLaunchURL)
                     }
-                    LCUtils.appGroupUserDefault.set(Date.now, forKey: "LCLaunchExtensionLaunchDate")
+                    LCUtils.appGroupUserDefault.set(Date.now, forKey: LCKeys.launchExtensionLaunchDate)
                     var launchURLComp = URLComponents()
                     launchURLComp.scheme = freeScheme
                     launchURLComp.host = "livecontainer-launch"
@@ -342,23 +342,23 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         try await signApp(force: false)
         
         if let bundleIdOverride {
-            UserDefaults.standard.set(bundleIdOverride, forKey: "selected")
+            UserDefaults.standard.set(bundleIdOverride, forKey: LCKeys.selected)
         } else {
-            UserDefaults.standard.set(self.appInfo.relativeBundlePath, forKey: "selected")
+            UserDefaults.standard.set(self.appInfo.relativeBundlePath, forKey: LCKeys.selected)
         }
         if let urlStr {
-            UserDefaults.standard.setValue(urlStr, forKey: "launchAppUrlScheme")
+            UserDefaults.standard.setValue(urlStr, forKey: LCKeys.launchAppUrlScheme)
         }
-        UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: "selectedContainer")
+        UserDefaults.standard.set(uiSelectedContainer?.folderName, forKey: LCKeys.selectedContainer)
         
         var jitNeeded = appInfo.isJITNeeded || appInfo.is32bit
         if let forceJIT {
             jitNeeded = forceJIT
-            UserDefaults.standard.set(forceJIT, forKey: "LCForceJITForNextLaunch")
-            UserDefaults.standard.set(!forceJIT, forKey: "LCSkipJITForNextLaunch")
+            UserDefaults.standard.set(forceJIT, forKey: LCKeys.forceJITForNextLaunch)
+            UserDefaults.standard.set(!forceJIT, forKey: LCKeys.skipJITForNextLaunch)
         } else {
-            UserDefaults.standard.removeObject(forKey: "LCForceJITForNextLaunch")
-            UserDefaults.standard.removeObject(forKey: "LCSkipJITForNextLaunch")
+            UserDefaults.standard.removeObject(forKey: LCKeys.forceJITForNextLaunch)
+            UserDefaults.standard.removeObject(forKey: LCKeys.skipJITForNextLaunch)
         }
 #if targetEnvironment(simulator)
         jitNeeded = false
@@ -548,7 +548,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
         guard #available(iOS 16.0, *) else { return false }
         return await MainActor.run {
             if let urlScheme {
-                UserDefaults.standard.setValue(urlScheme, forKey: "launchAppUrlScheme")
+                UserDefaults.standard.setValue(urlScheme, forKey: LCKeys.launchAppUrlScheme)
             }
             var found = false
             if #available(iOS 16.1, *) {
@@ -558,7 +558,7 @@ class LCAppModel: ObservableObject, Hashable, Identifiable {
                 found = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: dataUUID)
             }
             if let urlScheme, !found  {
-                UserDefaults.standard.removeObject(forKey: "launchAppUrlScheme")
+                UserDefaults.standard.removeObject(forKey: LCKeys.launchAppUrlScheme)
             }
             return found
         }

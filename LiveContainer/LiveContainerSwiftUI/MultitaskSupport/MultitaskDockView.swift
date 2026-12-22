@@ -165,7 +165,7 @@ class AppInfoProvider {
         // MARK: - Animation & Interaction
         static var dockHiddenOffset: CGFloat {
             get {
-                let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
+                let ans = LCUtils.appGroupUserDefault.double(forKey: LCKeys.dockWidth)
                 if ans != 0 {
                     return ans * 2 / 3
                 } else {
@@ -175,7 +175,7 @@ class AppInfoProvider {
         }
         static var hideGestureThreshold: CGFloat {
             get {
-                let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
+                let ans = LCUtils.appGroupUserDefault.double(forKey: LCKeys.dockWidth)
                 if ans != 0 {
                     return ans / 5
                 } else {
@@ -201,7 +201,7 @@ class AppInfoProvider {
     
     // Original dock width from user settings (without auto-adjustment)
     private var originalDockWidth: CGFloat {
-        let storedValue = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
+        let storedValue = LCUtils.appGroupUserDefault.double(forKey: LCKeys.dockWidth)
         return storedValue > 0 ? CGFloat(storedValue) : Constants.defaultDockWidth
     }
     
@@ -605,8 +605,8 @@ class AppInfoProvider {
     }
 
     private func passURLSchemeToView(_ view: UIView) {
-        if let launchUrl = UserDefaults.standard.string(forKey: "launchAppUrlScheme") {
-            UserDefaults.standard.removeObject(forKey: "launchAppUrlScheme")
+        if let launchUrl = UserDefaults.standard.string(forKey: LCKeys.launchAppUrlScheme) {
+            UserDefaults.standard.removeObject(forKey: LCKeys.launchAppUrlScheme)
             if let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController {
                 decoratedVC.appSceneVC.openURLScheme(launchUrl)
             }
@@ -619,7 +619,7 @@ class AppInfoProvider {
         let isMaximized = decoratedVC?.isMaximized ?? false
         
         // when a fullscreen multitask app is brought to front, optionally hide other windows
-        if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
+        if UserDefaults.lcShared().bool(forKey: LCKeys.maxOneAppOnStage) && isMaximized {
             MultitaskDockManager.shared.minimizeAllWindows(except: decoratedVC)
         }
         
@@ -805,7 +805,7 @@ class AppInfoProvider {
     
     // MARK: - Multitask Mode Check
     private func isDockEnabled() -> Bool {
-        let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
+        let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: LCKeys.multitaskMode)) ?? .virtualWindow
         return multitaskMode == .virtualWindow
     }
 }
@@ -816,7 +816,7 @@ public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     @State private var dragOffset = CGSize.zero
     @State private var isMoving: Bool = false
-    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
+    @AppStorage(LCKeys.hideCollapsedDock, store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     
     // Calculate dynamic padding based on user settings
     private var dynamicPadding: CGFloat {
@@ -1098,7 +1098,7 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
+    @AppStorage(LCKeys.darkModeIcon, store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize

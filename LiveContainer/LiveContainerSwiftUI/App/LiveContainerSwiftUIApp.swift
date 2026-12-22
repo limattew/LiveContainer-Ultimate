@@ -72,7 +72,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
         DataManager.shared.model.arm32EmuApps = tempArm32EmuApps
         DataManager.shared.model.hiddenApps = tempHiddenApps
         if let tempURLSchemes {
-            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: "LCGuestURLSchemes")
+            UserDefaults.lcShared().set(Array(tempURLSchemes), forKey: LCKeys.guestURLSchemes)
         }
         Task {
             await Self.initMiscellaneous()
@@ -119,6 +119,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
             LCTabView()
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .environmentObject(DataManager.shared.model)
+                .environmentObject(DataManager.shared.navigation)
                 .environmentObject(LCAppSortManager.shared)
         }
         

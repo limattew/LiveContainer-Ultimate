@@ -21,8 +21,8 @@ enum LCBuiltInModulesManager {
     static let hostManagedKey = "LCUltimateBuiltInHostManaged"
     static let animeThemeEnabledKey = "LCUltimateBuiltInAnimeThemeEnabled"
     static let modHubEnabledKey = "LCUltimateBuiltInModHubEnabled"
-    static let themeModeDidChangeNotification = Notification.Name("LCUltimateBuiltInThemeModeDidChange")
-    static let modHubDidChangeNotification = Notification.Name("LCUltimateBuiltInModHubDidChange")
+    static let themeModeDidChangeNotification = LCNotificationNames.builtInThemeModeDidChange
+    static let modHubDidChangeNotification = LCNotificationNames.builtInModHubDidChange
 
     static var animeThemeDylibURL: URL? {
         let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/LCAnimeTheme.dylib")
@@ -58,7 +58,7 @@ enum LCBuiltInModulesManager {
             if newValue {
                 loadAnimeThemeIfNeeded()
             }
-            NotificationCenter.default.post(name: Notification.Name("com.lcanimetheme.settingsDidChange"), object: nil)
+            NotificationCenter.default.post(name: LCNotificationNames.animeThemeSettingsDidChange, object: nil)
             NotificationCenter.default.post(name: themeModeDidChangeNotification, object: nil)
             DispatchQueue.main.async {
                 Self.resetSecondaryAppearanceAfterThemeToggle(enabled: newValue)
@@ -246,13 +246,13 @@ enum LCEditionInfo {
 
     static func ensureDefaultJITEnablerConfigured() {
         let defaults = LCUtils.appGroupUserDefault
-        if defaults.object(forKey: "LCJITEnablerType") == nil {
-            defaults.set(defaultJITEnabler.rawValue, forKey: "LCJITEnablerType")
+        if defaults.object(forKey: LCKeys.jITEnablerType) == nil {
+            defaults.set(defaultJITEnabler.rawValue, forKey: LCKeys.jITEnablerType)
         }
 #if !LC_ENABLE_BUILTIN_STIKJIT
-        let cur = defaults.integer(forKey: "LCJITEnablerType")
+        let cur = defaults.integer(forKey: LCKeys.jITEnablerType)
         if cur == JITEnablerType.StikJITHeadless.rawValue || cur == JITEnablerType.StikDebugBuiltIn.rawValue {
-            defaults.set(JITEnablerType.StikJIT.rawValue, forKey: "LCJITEnablerType")
+            defaults.set(JITEnablerType.StikJIT.rawValue, forKey: LCKeys.jITEnablerType)
         }
 #endif
     }
@@ -563,7 +563,7 @@ enum LCPairingFileManager {
     }
 
     static func invalidateReadinessCache() {
-        LCUtils.appGroupUserDefault.removeObject(forKey: "LCUltimateLastJITDiagnostic")
+        LCUtils.appGroupUserDefault.removeObject(forKey: LCKeys.ultimateLastJITDiagnostic)
     }
 }
 
@@ -1082,7 +1082,7 @@ final class LCLocalDevVPNCoordinator: ObservableObject {
         }
         if let mode = pendingClassicMode {
             clearPendingLaunch()
-            UserDefaults.standard.set(true, forKey: "LCUseBuiltInStikJITForNextLaunch")
+            UserDefaults.standard.set(true, forKey: LCKeys.useBuiltInStikJITForNextLaunch)
             LCPerformanceOptimizer.prepareForGuestLaunchIfEnabled()
             LCSharedUtils.launchToGuestApp(withClassicMode: mode)
         }
@@ -1130,7 +1130,7 @@ final class LCBuiltInJITMultitaskIPC {
             guard let self else { return }
             let sharedDefaults = LCUtils.appGroupUserDefault
             sharedDefaults.synchronize()
-            guard let req = sharedDefaults.dictionary(forKey: "LCBuiltInJITMultitaskRequest") else { return }
+            guard let req = sharedDefaults.dictionary(forKey: LCKeys.builtInJITMultitaskRequest) else { return }
             let nonce = (req["nonce"] as? String) ?? ""
             guard !nonce.isEmpty, nonce != self.lastHandledNonce else { return }
             let ts = (req["timestamp"] as? Double) ?? 0
@@ -1186,7 +1186,7 @@ final class LCBuiltInJITMultitaskIPC {
             "success": success,
             "error": error,
             "timestamp": CFAbsoluteTimeGetCurrent(),
-        ], forKey: "LCBuiltInJITMultitaskReply")
+        ], forKey: LCKeys.builtInJITMultitaskReply)
         sharedDefaults.synchronize()
         let replyName = "com.kdt.livecontainer.stikjit.reply.\(nonce)" as CFString
         CFNotificationCenterPostNotification(
@@ -1354,12 +1354,12 @@ struct LCUltimateDiagnosticSnapshot {
         let vpn = (raw["vpn"] as? [String: Any]) ?? [:]
 
         let defaults = LCUtils.appGroupUserDefault
-        let rawEnabler = defaults.object(forKey: "LCJITEnablerType") != nil
-            ? defaults.integer(forKey: "LCJITEnablerType")
+        let rawEnabler = defaults.object(forKey: LCKeys.jITEnablerType) != nil
+            ? defaults.integer(forKey: LCKeys.jITEnablerType)
             : LCEditionInfo.defaultJITEnabler.rawValue
         let enabler = JITEnablerType(rawValue: rawEnabler) ?? LCEditionInfo.defaultJITEnabler
 
-        let lastDiag = (defaults.dictionary(forKey: "LCUltimateLastJITDiagnostic")) ?? [:]
+        let lastDiag = (defaults.dictionary(forKey: LCKeys.ultimateLastJITDiagnostic)) ?? [:]
         let lastSuccess: Bool? = (lastDiag["success"] as? NSNumber)?.boolValue
         let lastDDIMounted: Bool? = (lastDiag["ddiMounted"] as? NSNumber)?.boolValue
         let lastStage = (lastDiag["stage"] as? String) ?? "尚无记录"
@@ -1372,10 +1372,10 @@ struct LCUltimateDiagnosticSnapshot {
         } else {
             lastTS = nil
         }
-        let guestTLInit = defaults.string(forKey: "LCGuestLastTweakLoaderInit") ?? ""
-        let guestLastIntercept = defaults.string(forKey: "LCGuestLastStikDebugIntercept") ?? ""
-        let guestRecentCalls = (defaults.array(forKey: "LCGuestRecentURLCalls") as? [String]) ?? []
-        let traceDict = defaults.dictionary(forKey: "LCUltimateInteractiveJITTrace") ?? [:]
+        let guestTLInit = defaults.string(forKey: LCKeys.guestLastTweakLoaderInit) ?? ""
+        let guestLastIntercept = defaults.string(forKey: LCKeys.guestLastStikDebugIntercept) ?? ""
+        let guestRecentCalls = (defaults.array(forKey: LCKeys.guestRecentURLCalls) as? [String]) ?? []
+        let traceDict = defaults.dictionary(forKey: LCKeys.ultimateInteractiveJITTrace) ?? [:]
         let traceSummary: String
         let traceLogs: [String]
         if !traceDict.isEmpty {

@@ -65,8 +65,8 @@ struct InstallAnotherLCButton : View {
 }
 
 struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
-    @AppStorage("LCMultiAllowGameCategory") var useGameCategory = false
-    @AppStorage("LCMultiAllowGameMode") var allowGameMode = false
+    @AppStorage(LCKeys.multiAllowGameCategory) var useGameCategory = false
+    @AppStorage(LCKeys.multiAllowGameMode) var allowGameMode = false
     @State var errorShow = false
     @State var errorInfo = ""
     @State var successShow = false
@@ -216,7 +216,7 @@ struct LCMultiLCManagementView : View, InstallAnotherLCButtonDelegate {
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil
                 )
-                LCUtils.appGroupUserDefault.set(bookmark, forKey: "LCLaunchExtensionFileBookmark")
+                LCUtils.appGroupUserDefault.set(bookmark, forKey: LCKeys.launchExtensionFileBookmark)
                 LCUtils.openSideStore(urlStr: launchURLStr)
                 return
             }

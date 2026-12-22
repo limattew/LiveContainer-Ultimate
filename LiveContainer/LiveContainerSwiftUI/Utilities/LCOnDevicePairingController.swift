@@ -206,21 +206,21 @@ final class LCOnDevicePairingController: ObservableObject {
 
     @Published var phase: Phase = .idle
     @Published var syncToBuiltInSideStore: Bool = {
-        if UserDefaults.standard.object(forKey: "LCPairingSyncSideStore") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "LCPairingSyncSideStore")
+        if UserDefaults.standard.object(forKey: LCKeys.pairingSyncSideStore) == nil { return true }
+        return UserDefaults.standard.bool(forKey: LCKeys.pairingSyncSideStore)
     }() {
-        didSet { UserDefaults.standard.set(syncToBuiltInSideStore, forKey: "LCPairingSyncSideStore") }
+        didSet { UserDefaults.standard.set(syncToBuiltInSideStore, forKey: LCKeys.pairingSyncSideStore) }
     }
 
     @Published var keepAliveAudio: Bool = {
-        if UserDefaults.standard.object(forKey: "LCPairingKeepAliveAudio") == nil { return true }
-        return UserDefaults.standard.bool(forKey: "LCPairingKeepAliveAudio")
+        if UserDefaults.standard.object(forKey: LCKeys.pairingKeepAliveAudio) == nil { return true }
+        return UserDefaults.standard.bool(forKey: LCKeys.pairingKeepAliveAudio)
     }() {
-        didSet { UserDefaults.standard.set(keepAliveAudio, forKey: "LCPairingKeepAliveAudio") }
+        didSet { UserDefaults.standard.set(keepAliveAudio, forKey: LCKeys.pairingKeepAliveAudio) }
     }
 
-    @Published var keepAliveLocation: Bool = UserDefaults.standard.bool(forKey: "LCPairingKeepAliveLocation") {
-        didSet { UserDefaults.standard.set(keepAliveLocation, forKey: "LCPairingKeepAliveLocation") }
+    @Published var keepAliveLocation: Bool = UserDefaults.standard.bool(forKey: LCKeys.pairingKeepAliveLocation) {
+        didSet { UserDefaults.standard.set(keepAliveLocation, forKey: LCKeys.pairingKeepAliveLocation) }
     }
 
     private let hostName = "LiveContainer"

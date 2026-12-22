@@ -21,13 +21,12 @@ struct LCAppBanner: UIViewControllerRepresentable {
 
     @ObservedObject var model: LCAppModel
 
-    @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
-    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
+    @AppStorage(LCKeys.dynamicColors, store: LCUtils.appGroupUserDefault) private var dynamicColors = true
+    @AppStorage(LCKeys.darkModeIcon, store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     @AppStorage(LCBeautify.themeKey) private var beautifyTheme = 0
     @AppStorage(LCBeautify.iconRadiusKey) private var beautifyIconRadius = 14.0
     @AppStorage(LCBeautify.cardRadiusKey) private var beautifyCardRadius = 16.0
     @AppStorage(LCBeautify.gradientKey) private var beautifyGradient = true
-    private let sharedModel = DataManager.shared.model
 
     init(appModel: LCAppModel, delegate: LCAppBannerDelegate) {
         _model = ObservedObject(wrappedValue: appModel)

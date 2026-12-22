@@ -92,8 +92,8 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
             //settings.peripheryInsets = vc.view.window?.safeAreaInsets ?? .zero
             vc.presenter.scene.updateSettings(settings, withTransitionContext: context, completion: nil)
             // Not sure what actionType 2 is, but it's only set when this scene enters foreground, so we can pass URL scheme here
-            if actionType == 2, let launchUrl = UserDefaults.standard.string(forKey: "launchAppUrlScheme") {
-                UserDefaults.standard.removeObject(forKey: "launchAppUrlScheme")
+            if actionType == 2, let launchUrl = UserDefaults.standard.string(forKey: LCKeys.launchAppUrlScheme) {
+                UserDefaults.standard.removeObject(forKey: LCKeys.launchAppUrlScheme)
                 vc.openURLScheme(launchUrl)
             }
         }
@@ -128,8 +128,8 @@ struct MultitaskAppWindow: View {
     @State private var didRequestManualClose = false
     @EnvironmentObject var sceneDelegate: SceneDelegate
     @Environment(\.openWindow) var openWindow
-    @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
-    @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
+    @AppStorage(LCKeys.multitaskMode, store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
+    @AppStorage(LCKeys.skipTerminatedScreen, store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     init(id: String) {
         guard let appInfo = MultitaskWindowManager.appDict[id] else {
@@ -237,9 +237,9 @@ class MultitaskRelaunchManager: NSObject {
     
     static func scheduleRelaunchIfNeeded(bundleId: String, dataUUID: String, isManualTermination: Bool) {
         let defaults = LCUtils.appGroupUserDefault
-        let multitaskMode = MultitaskMode(rawValue: defaults.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
-        guard defaults.bool(forKey: "LCSkipTerminatedScreen"),
-              defaults.bool(forKey: "LCRestartTerminatedApp"),
+        let multitaskMode = MultitaskMode(rawValue: defaults.integer(forKey: LCKeys.multitaskMode)) ?? .virtualWindow
+        guard defaults.bool(forKey: LCKeys.skipTerminatedScreen),
+              defaults.bool(forKey: LCKeys.restartTerminatedApp),
               multitaskMode == .virtualWindow,
               !isManualTermination else { return }
         

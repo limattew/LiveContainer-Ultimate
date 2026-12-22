@@ -28,9 +28,9 @@ struct LCPerformanceJITCenterView: View {
     @State private var showPairingImporter = false
     @State private var reportSheetPayload: LCReportSheetPayload? = nil
 
-    @AppStorage("LCJITEnablerType", store: LCUtils.appGroupUserDefault) var jitEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
-    @AppStorage("LCStikJITForceScript", store: LCUtils.appGroupUserDefault) var globalForceScript = false
-    @AppStorage("LCSwitchAppWithoutAsking") var silentSwitchApp = false
+    @AppStorage(LCKeys.jITEnablerType, store: LCUtils.appGroupUserDefault) var jitEnabler: JITEnablerType = LCEditionInfo.defaultJITEnabler
+    @AppStorage(LCKeys.stikJITForceScript, store: LCUtils.appGroupUserDefault) var globalForceScript = false
+    @AppStorage(LCKeys.switchAppWithoutAsking) var silentSwitchApp = false
     @AppStorage(LCLoopbackPolicy.storageKey, store: LCUtils.appGroupUserDefault) var loopbackPolicy: LCLoopbackPolicy = .autoLoopbackFirst
     @AppStorage(LCLoopbackPolicy.sideStoreAutoCheckKey, store: LCUtils.appGroupUserDefault) var sideStoreAutoCheckLoopback = true
     @AppStorage(LCCellularJITSettings.autoAirplaneKey, store: LCUtils.appGroupUserDefault) var cellularAutoAirplaneJIT = false

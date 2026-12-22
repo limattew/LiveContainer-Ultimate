@@ -377,7 +377,7 @@ struct LCJITLessDiagnoseView : View {
         appGroupAccessible = LCSharedUtils.appGroupPath() != nil
         certificateDataFound = LCUtils.certificateData() != nil
         certificatePasswordFound = LCSharedUtils.certificatePassword() != nil
-        if let lastUpdateDate = LCUtils.appGroupUserDefault.object(forKey: "LCCertificateUpdateDate") as? Date {
+        if let lastUpdateDate = LCUtils.appGroupUserDefault.object(forKey: LCKeys.certificateUpdateDate) as? Date {
             let formatter1 = DateFormatter()
             formatter1.dateStyle = .short
             formatter1.timeStyle = .medium

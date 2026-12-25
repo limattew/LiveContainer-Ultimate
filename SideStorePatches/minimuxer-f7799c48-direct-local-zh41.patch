@@ -1,0 +1,330 @@
+diff --git a/Sources/MinimuxerImpl.swift b/Sources/MinimuxerImpl.swift
+index 39ab262..e29f0ab 100644
+--- a/Sources/MinimuxerImpl.swift
++++ b/Sources/MinimuxerImpl.swift
+@@ -128,13 +128,15 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+         let connectionMode = await getConnectionMode()
+         let net = self.network
+ 
++        // 免回环直连激活时不要求 utun/ipsec，也不依赖回环模式开关（zh41）
++        let directActive = await self.connectionManager.directActive
+         switch connectionMode {
+             case .notConfigured:
++                if directActive { break }
+                 return .failure(connectionNotConfiguredError())
+-            
++
+             case .localVPN:
+-                // 免回环直连激活时不要求 utun/ipsec（zh40）
+-                if await self.connectionManager.directActive {
++                if directActive {
+                     break
+                 }
+                 let uTunPresent = net.isUTunAvailable
+@@ -179,7 +181,10 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+             }
+         }
+         
+-        let peerReachable = testDeviceConnection(ifaddr: deviceIp)
++        // 直连时跳过空 TCP 探针：探代理端口会向 RemotePairing 上游
++        // 发起空连接后立即关闭，可能污染握手（zh41）；可用性已由
++        // tryActivateDirect 的 62078 QueryType 探测验证。
++        let peerReachable = directActive || testDeviceConnection(ifaddr: deviceIp)
+         if !peerReachable {
+             switch connectionMode {
+                 case .localVPN:
+diff --git a/Sources/Services/DeviceConnectionManager.swift b/Sources/Services/DeviceConnectionManager.swift
+index c4cf1ef..038d9c2 100644
+--- a/Sources/Services/DeviceConnectionManager.swift
++++ b/Sources/Services/DeviceConnectionManager.swift
+@@ -221,31 +221,53 @@ actor DeviceConnectionManager {
+         return "\(enabled)|\(gateway.pairingFileType)|\(candidates)"
+     }
+ 
+-    /// 尝试激活直连：开关开 + localVPN 模式 + 有候选接口 + ldprobe 拨号
+-    /// 探通当前服务端口 -> 启动本地代理，gateway 端口指向代理端口，
+-    /// endpoint 由调用方设为 127.0.0.1。任一不满足返回 false 回落回环。
+-    /// libimobiledevice 后端 + lockdown 配对时 usbmuxd NetworkAddress
+-    /// 无端口字段、固定连 62078，随机代理端口接不住，该组合不走直连。
++    /// 尝试激活直连（zh41 修正激活条件）：
++    /// - 不再依赖「使用本地回环/VPN」模式开关：直连开关开就优先直连。
++    ///   zh40 要求 localVPN 模式，li 关着该开关时直连永不激活（RwAfc）。
++    /// - 只支持 RemotePairing 配对：Classic lockdown 路径下 idevice
++    ///   TcpProvider 只用 endpoint IP、端口由服务决定（lockdownd 62078
++    ///   与 StartService 返回的动态服务端口），固定双端口代理接不住，
++    ///   endpoint=127.0.0.1 时会直连本机 62078 被 peer 检查关（early
++    ///   eof）。lockdown 配对明确回落回环并写诊断，引导重生成
++    ///   RemotePairing 配对文件（SideKite Pair 同款路线）。
++    /// - 激活探测只探 62078 QueryType（证明 ldprobe 通路），不再对
++    ///   49152 做空 TCP 探针后立即关闭，避免污染 RemotePairing 握手。
+     func tryActivateDirect() -> Bool {
+-        guard getPreferredConnectionMode() == .localVPN,
+-              connectionConfigCache?.getDirectLocalEnabled() ?? true
+-        else { return false }
+-        if gateway.requiresUsbmuxd && gateway.pairingFileType == .lockdown {
+-            debugLog("[minimuxer] [direct] skipped: usbmuxd backend + lockdown pairing")
++        guard connectionConfigCache?.getDirectLocalEnabled() ?? true else {
++            DirectLocalStatusStore.record("直连未激活：开关关")
+             return false
+         }
+-        guard !DirectLocalDialer.candidates().isEmpty else {
+-            debugLog("[minimuxer] [direct] no candidate interface (cellular without hotspot?)")
++        guard gateway.pairingFileType == .rppairing else {
++            DirectLocalStatusStore.record(
++                "直连未激活：配对类型=\(gateway.pairingFileType)，需 RemotePairing 配对文件；已回落回环")
+             return false
+         }
+-        let upstream = directUpstreamPorts ?? (
++        if gateway.requiresUsbmuxd {
++            DirectLocalStatusStore.record("直连未激活：libimobiledevice 后端不支持，已回落回环")
++            return false
++        }
++        let candidates = DirectLocalDialer.candidates()
++        guard !candidates.isEmpty else {
++            DirectLocalStatusStore.record("直连未激活：无候选接口（纯蜂窝无热点？连 Wi-Fi 或开个人热点）")
++            return false
++        }
++        // 外部（resolveServicePort/Minimuxer.set）可能改掉 gateway 端口：
++        // 若当前端口既不是已存上游、也不是代理端口，视为新上游重新接管。
++        var upstream = directUpstreamPorts ?? (
+             lockdown: gateway.getPort(for: .lockdown),
+             remotePairing: gateway.getPort(for: .rppairing)
+         )
+-        let serviceUpstreamPort = gateway.pairingFileType == .rppairing
+-            ? upstream.remotePairing : upstream.lockdown
+-        guard DirectLocalDialer.probe(port: serviceUpstreamPort) else {
+-            debugLog("[minimuxer] [direct] probe :\(serviceUpstreamPort) failed, falling back to loopback")
++        if directActive {
++            let currentRP = gateway.getPort(for: .rppairing)
++            if currentRP != upstream.remotePairing,
++               currentRP != DirectLocalTransport.shared.remotePairingProxyPort {
++                upstream.remotePairing = currentRP
++                directUpstreamPorts = upstream
++            }
++        }
++        guard DirectLocalDialer.probe(port: MinimuxerConstants.lockdowndPort) else {
++            DirectLocalStatusStore.record(
++                "直连未激活：62078 QueryType 探测失败 接口=\(candidates.map { "\($0.name)=\($0.ipv4)" }.joined(separator: ","))；已回落回环")
+             return false
+         }
+         guard let proxyPorts = DirectLocalTransport.shared.ensureStarted(
+@@ -259,6 +281,8 @@ actor DeviceConnectionManager {
+             verboseLog("[minimuxer] [direct] active: 127.0.0.1 lockdown->\(proxyPorts.lockdown) rp->\(proxyPorts.remotePairing)")
+         }
+         directActive = true
++        DirectLocalStatusStore.record(
++            "直连已激活 接口=\(candidates.map { "\($0.name)=\($0.ipv4)" }.joined(separator: ",")) 上游RP=\(upstream.remotePairing) 代理RP=127.0.0.1:\(proxyPorts.remotePairing) 配对=rppairing")
+         return true
+     }
+ 
+@@ -272,6 +296,7 @@ actor DeviceConnectionManager {
+             gateway.setPort(upstream.remotePairing, for: .rppairing)
+         }
+         directUpstreamPorts = nil
++        DirectLocalStatusStore.record("直连已停用，回落回环路线")
+         verboseLog("[minimuxer] [direct] deactivated, back to loopback route")
+     }
+ 
+diff --git a/Sources/Services/DirectLocalProxy.swift b/Sources/Services/DirectLocalProxy.swift
+index a4f66f4..1db5bd4 100644
+--- a/Sources/Services/DirectLocalProxy.swift
++++ b/Sources/Services/DirectLocalProxy.swift
+@@ -24,6 +24,25 @@ import Darwin
+ import Foundation
+ internal import MinimuxerCommon
+ 
++// MARK: - 直连状态诊断（zh41）
++
++/// 直连状态写入 UserDefaults，SideStore 连接配置页与 LC 探针页读取展示，
++/// 方便真机截图定位（激活/接口/上游端口/最近失败原文）。不含配对内容。
++enum DirectLocalStatusStore {
++    static let key = "DirectLocalStatusZh41"
++    private static let lock = NSLock()
++
++    static func record(_ message: String) {
++        lock.lock()
++        defer { lock.unlock() }
++        let formatter = DateFormatter()
++        formatter.dateFormat = "HH:mm:ss"
++        let line = "[\(formatter.string(from: Date()))] \(message)"
++        UserDefaults.standard.set(line, forKey: key)
++        debugLog("[minimuxer] [direct] status: \(message)")
++    }
++}
++
+ // MARK: - 接口枚举与 ldprobe 式拨号
+ 
+ struct DirectLocalInterface: Equatable, Sendable {
+@@ -87,20 +106,30 @@ enum DirectLocalDialer {
+     }
+ 
+     /// 拨号到本机目标端口。成功返回已连接 fd（阻塞模式，SO_NOSIGPIPE 已设），
+-    /// 失败返回 -1。逐候选接口试变体 A（目的=::ffff:接口IP，不绑源），
+-    /// 不通再试变体 B（绑源，目的=::ffff:0.0.0.0）；两变体均经真机验证，
+-    /// A 的目的地址明确、更接近普通 TCP 语义，故优先。
++    /// 失败返回 -1。变体顺序（zh41 修正）：先绑源——ldprobe 作者强调
++    /// "sourced from a local interface address" 才过 peer 检查；zh40 先试
++    /// 不绑源变体 A，62078 QueryType 能通，但特权会话（RemotePairing
++    /// 握手）真机稳定 early eof，疑源地址未绑被对端关。顺序：
++    /// B1 绑源+目的=接口IP -> B2 绑源+目的=0.0.0.0 -> A 不绑源兜底。
+     static func dial(port: UInt16, timeoutMs: Int32 = 1500) -> Int32 {
+         for candidate in candidates() {
+-            for bindSource in [false, true] {
++            let variants: [(bindSource: Bool, zeroDestination: Bool, label: String)] = [
++                (true, false, "B1"),
++                (true, true, "B2"),
++                (false, false, "A"),
++            ]
++            for variant in variants {
+                 let fd = dialOnce(port: port, candidate: candidate,
+-                                  bindSource: bindSource, timeoutMs: timeoutMs)
++                                  bindSource: variant.bindSource,
++                                  zeroDestination: variant.zeroDestination,
++                                  timeoutMs: timeoutMs)
+                 if fd >= 0 {
+-                    verboseLog("[minimuxer] [direct] dial \(candidate.name) \(candidate.ipv4):\(port) variant=\(bindSource ? "B" : "A") ok")
++                    verboseLog("[minimuxer] [direct] dial \(candidate.name) \(candidate.ipv4):\(port) variant=\(variant.label) ok")
+                     return fd
+                 }
+             }
+         }
++        DirectLocalStatusStore.record("拨号失败 port=\(port) 候选=\(candidates().map { "\($0.name)=\($0.ipv4)" }.joined(separator: ","))")
+         return -1
+     }
+ 
+@@ -116,7 +145,8 @@ enum DirectLocalDialer {
+     }
+ 
+     private static func dialOnce(
+-        port: UInt16, candidate: DirectLocalInterface, bindSource: Bool, timeoutMs: Int32
++        port: UInt16, candidate: DirectLocalInterface, bindSource: Bool,
++        zeroDestination: Bool, timeoutMs: Int32
+     ) -> Int32 {
+         let fd = socket(AF_INET6, SOCK_STREAM, 0)
+         guard fd >= 0 else { return -1 }
+@@ -150,7 +180,7 @@ enum DirectLocalDialer {
+         let flags = fcntl(fd, F_GETFL, 0)
+         _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+ 
+-        let destinationIPv4 = bindSource ? "0.0.0.0" : candidate.ipv4
++        let destinationIPv4 = zeroDestination ? "0.0.0.0" : candidate.ipv4
+         var address = sockaddr_in6()
+         address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+         address.sin6_family = sa_family_t(AF_INET6)
+@@ -354,7 +384,9 @@ final class DirectLocalProxyListener: @unchecked Sendable {
+                     close(client)
+                     return
+                 }
+-                Self.splice(client: client, upstream: upstream)
++                let stats = Self.splice(client: client, upstream: upstream)
++                DirectLocalStatusStore.record(
++                    "代理连接结束 target=\(target) 上行=\(stats.up) 下行=\(stats.down) 关闭=\(stats.reason)")
+                 close(client)
+                 close(upstream)
+             }
+@@ -367,9 +399,14 @@ final class DirectLocalProxyListener: @unchecked Sendable {
+     /// 双向转发。任一方向 EOF/错误 -> shutdown 对侧写端（半关闭），
+     /// 两方向都结束才返回由调用方 close。阻塞 send 实现背压，
+     /// AFC 大文件不会把内存撑爆（单连接缓冲上限 64KB）。
+-    private static func splice(client: Int32, upstream: Int32) {
++    private static func splice(client: Int32, upstream: Int32)
++        -> (up: Int, down: Int, reason: String)
++    {
+         var clientOpen = true
+         var upstreamOpen = true
++        var bytesUp = 0
++        var bytesDown = 0
++        var reason = "both-eof"
+         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+         while clientOpen || upstreamOpen {
+             var descriptors = [
+@@ -379,7 +416,7 @@ final class DirectLocalProxyListener: @unchecked Sendable {
+             let polled = poll(&descriptors, 2, -1)
+             if polled < 0 {
+                 if errno == EINTR { continue }
+-                return
++                return (bytesUp, bytesDown, "poll-errno-\(errno)")
+             }
+             for index in 0..<2 {
+                 let revents = descriptors[index].revents
+@@ -389,7 +426,9 @@ final class DirectLocalProxyListener: @unchecked Sendable {
+                 if revents & Int16(POLLIN) != 0 {
+                     let count = recv(source, &buffer, buffer.count, 0)
+                     if count > 0 {
++                        if index == 0 { bytesUp += count } else { bytesDown += count }
+                         if !sendAll(sink, buffer: buffer, count: count) {
++                            reason = index == 0 ? "send-upstream-failed" : "send-client-failed"
+                             shutdown(sink, SHUT_WR)
+                             if index == 0 { upstreamOpen = false } else { clientOpen = false }
+                         }
+@@ -397,14 +436,21 @@ final class DirectLocalProxyListener: @unchecked Sendable {
+                     }
+                     if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
+                     // EOF 或读错误：半关闭对侧写端，本方向结束
++                    if reason == "both-eof" {
++                        reason = index == 0 ? "client-eof" : "upstream-eof"
++                    }
+                     shutdown(sink, SHUT_WR)
+                     if index == 0 { clientOpen = false } else { upstreamOpen = false }
+                 } else if revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 {
++                    if reason == "both-eof" {
++                        reason = index == 0 ? "client-hup" : "upstream-hup"
++                    }
+                     shutdown(sink, SHUT_WR)
+                     if index == 0 { clientOpen = false } else { upstreamOpen = false }
+                 }
+             }
+         }
++        return (bytesUp, bytesDown, reason)
+     }
+ 
+     private static func sendAll(_ fd: Int32, buffer: [UInt8], count: Int) -> Bool {
+@@ -460,6 +506,12 @@ final class DirectLocalTransport: @unchecked Sendable {
+         return (lockdown.listenPort, remotePairing.listenPort)
+     }
+ 
++    var remotePairingProxyPort: UInt16 {
++        lock.lock()
++        defer { lock.unlock() }
++        return remotePairingListener?.listenPort ?? 0
++    }
++
+     func stop() {
+         lock.lock()
+         defer { lock.unlock() }
+diff --git a/Sources/Services/NetworkObserverService.swift b/Sources/Services/NetworkObserverService.swift
+index 36bcbd7..4e67f60 100644
+--- a/Sources/Services/NetworkObserverService.swift
++++ b/Sources/Services/NetworkObserverService.swift
+@@ -92,22 +92,24 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
+         let manager = self.connectionManager
+         verboseLog("[minimuxer] [net] refreshing interfaces list and peers")
+         let ifacesChanged = await manager.refresh()
+-        
+-        guard ifacesChanged else {
+-            return
+-        }
+-        
++
+         let connectionMode = await manager.getPreferredConnectionMode()
+ 
+-        // 免回环直连优先（zh40）：探通则 endpoint=127.0.0.1 走本地代理，
+-        // 不通/无候选接口则回落下面原有回环/远程路线，行为不变。
++        // 免回环直连优先（zh41）：每次 refresh 都评估直连，不受
++        // ifacesChanged 早退影响（开关/配对类型变化时接口未必变）；
++        // 探通则 endpoint=127.0.0.1 走本地代理，不通回落原有路线。
+         if await manager.tryActivateDirect() {
+             await self.endpoint.update("127.0.0.1")
+             self.proxyServer.notifyDeviceAttached(tunnelPeerIp: "127.0.0.1")
+             return
+         }
++        let wasDirectActive = await manager.directActive
+         await manager.deactivateDirect()
+ 
++        guard ifacesChanged || wasDirectActive else {
++            return
++        }
++
+         switch connectionMode {
+             case .notConfigured:
+                 debugLog("[minimuxer] [net] connection mode not configured. skipping endpoint update...")

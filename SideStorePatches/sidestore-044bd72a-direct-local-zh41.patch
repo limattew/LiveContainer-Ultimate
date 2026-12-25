@@ -1,0 +1,30 @@
+diff --git a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
+index 75d884e..72f1129 100644
+--- a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
++++ b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
+@@ -77,7 +77,24 @@ struct ConnectionConfigView: View {
+                     Toggle("Use Local VPN", isOn: $draftUseLocalVPN)
+                     Toggle("免回环直连（实验）", isOn: $draftDirectLocalEnabled)
+                 } footer: {
+-                    Text("免回环直连：连 Wi-Fi 或开个人热点时不用开回环/VPN 直接签名续签；不通自动回落 10.7.0.1 回环。纯蜂窝不开热点时不可用。")
++                    Text("免回环直连：连 Wi-Fi 或开个人热点时不用开回环/VPN 直接签名续签；不通自动回落 10.7.0.1 回环。纯蜂窝不开热点时不可用。需 RemotePairing 配对文件，Classic lockdown 配对会回落回环。")
++                }
++
++                Section {
++                    HStack {
++                        Text("配对类型")
++                        Spacer()
++                        Text(minimuxer.gateway.pairingFileType.rawValue)
++                            .foregroundColor(.secondary)
++                    }
++                    Text(UserDefaults.standard.string(forKey: "DirectLocalStatusZh41") ?? "直连状态：暂无记录（装 zh41 后打开本页或尝试续签/安装一次再看）")
++                        .font(.footnote)
++                        .foregroundColor(.secondary)
++                        .textSelection(.enabled)
++                } header: {
++                    Text("免回环直连诊断")
++                } footer: {
++                    Text("截图发回即可定位：显示直连是否激活、接口、上游端口与最近失败原因。")
+                 }
+ 
+                 if draftUseLocalVPN {

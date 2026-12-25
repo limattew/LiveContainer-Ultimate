@@ -74,6 +74,17 @@ struct LCLoopbackFreeProbeView: View {
                 Text("结果截图或复制发回即可。探针不读配对文件，不影响现有续签。")
             }
 
+            Section {
+                Text(UserDefaults.standard.string(forKey: "DirectLocalStatusZh41")
+                    ?? "直连状态：暂无记录（在 SideStore 连接配置页看「免回环直连诊断」）")
+                    .font(.system(size: 12, design: .monospaced))
+                    .textSelection(.enabled)
+            } header: {
+                Text("直连状态（minimuxer）")
+            } footer: {
+                Text("显示直连是否激活、接口、上游端口与最近失败原因，截图发回即可定位。")
+            }
+
             if let reportText = viewModel.reportText {
                 Section {
                     Text(reportText)

@@ -1,0 +1,693 @@
+diff --git a/DeviceGateway/idevice/IdeviceGateway.swift b/DeviceGateway/idevice/IdeviceGateway.swift
+index e9310d0..f225572 100644
+--- a/DeviceGateway/idevice/IdeviceGateway.swift
++++ b/DeviceGateway/idevice/IdeviceGateway.swift
+@@ -582,7 +582,7 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+         }
+ 
+         var provider: OpaquePointer? = nil
+-        let provErr = try withSockaddr(ip: deviceEndpointIp, port: MinimuxerConstants.lockdowndPort) { sockaddrPtr, _ in
++        let provErr = try withSockaddr(ip: deviceEndpointIp, port: getPort(for: .lockdown)) { sockaddrPtr, _ in
+             sockaddrPtr.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { reboundPtr in
+                 return idevice_tcp_provider_new(reboundPtr, tempPairingFile, MinimuxerConstants.appName, &provider)
+             }
+@@ -1469,9 +1469,9 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI, @uncheck
+             throw IdeviceGatewayError(.connectionFailed, reason: "Temporary pairing file was nil")
+         }
+ 
+-        verboseLog("[IdeviceGateway] creating TCP provider to \(deviceEndpointIp):\(MinimuxerConstants.lockdowndPort)...")
++        verboseLog("[IdeviceGateway] creating TCP provider to \(deviceEndpointIp):\(getPort(for: .lockdown))...")
+         var provider: OpaquePointer? = nil
+-        let provErr = try withSockaddr(ip: deviceEndpointIp, port: MinimuxerConstants.lockdowndPort) { sockaddrPtr, _ in
++        let provErr = try withSockaddr(ip: deviceEndpointIp, port: getPort(for: .lockdown)) { sockaddrPtr, _ in
+             sockaddrPtr.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { reboundPtr in
+                 return idevice_tcp_provider_new(reboundPtr, tempPairingFile, MinimuxerConstants.appName, &provider)
+             }
+diff --git a/Sources/MinimuxerApi.swift b/Sources/MinimuxerApi.swift
+index 419b667..f5186d1 100644
+--- a/Sources/MinimuxerApi.swift
++++ b/Sources/MinimuxerApi.swift
+@@ -51,6 +51,8 @@ public struct ConnectionConfigBinding: Sendable {
+     public let setOverrideTunnelPeerReachable: @Sendable (Bool) -> Void
+ 
+     public let getConnectionMode: @Sendable () -> DeviceConnectionMode
++    /// 免回环直连（zh40）：true 时直连优先、回环兜底。默认开。
++    public let getDirectLocalEnabled: @Sendable () -> Bool
+     public let getOverrideTunnelPeerIp: @Sendable () -> String
+     public let getRemoteServerIp: @Sendable () -> String
+     public let resolveServicePort: (@Sendable (ServicePort) async -> ServicePort)?
+@@ -66,6 +68,7 @@ public struct ConnectionConfigBinding: Sendable {
+         getOverrideTunnelPeerIp: @escaping @Sendable () -> String,
+         setOverrideTunnelPeerReachable: @escaping @Sendable (Bool) -> Void,
+         getConnectionMode: @escaping @Sendable () -> DeviceConnectionMode,
++        getDirectLocalEnabled: @escaping @Sendable () -> Bool = { true },
+         resolveServicePort: (@Sendable (ServicePort) async -> ServicePort)? = { servicePort in
+             ServicePort(protocolType: servicePort.protocolType, port: servicePort.protocolType.defaultPort)
+         }
+@@ -80,6 +83,7 @@ public struct ConnectionConfigBinding: Sendable {
+         self.getOverrideTunnelPeerIp = getOverrideTunnelPeerIp
+         self.setOverrideTunnelPeerReachable = setOverrideTunnelPeerReachable
+         self.getConnectionMode = getConnectionMode
++        self.getDirectLocalEnabled = getDirectLocalEnabled
+         self.resolveServicePort = resolveServicePort
+     }
+ }
+diff --git a/Sources/MinimuxerImpl.swift b/Sources/MinimuxerImpl.swift
+index 640b05a..39ab262 100644
+--- a/Sources/MinimuxerImpl.swift
++++ b/Sources/MinimuxerImpl.swift
+@@ -117,7 +117,8 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+         // check connection status first
+         if withNetworkCheck && !(
+             self.network.isWifiSatisfied ||
+-            self.network.isUTunAvailable
++            self.network.isUTunAvailable ||
++            self.network.isBridgeSatisfied
+         ){
+             debugLog("[minimuxer] minimuxer not ready: no network connection")
+             return .failure(.noConnection("No wifi interface satisfied"))
+@@ -132,6 +133,10 @@ final internal class MinimuxerImpl: MinimuxerAPI {
+                 return .failure(connectionNotConfiguredError())
+             
+             case .localVPN:
++                // 免回环直连激活时不要求 utun/ipsec（zh40）
++                if await self.connectionManager.directActive {
++                    break
++                }
+                 let uTunPresent = net.isUTunAvailable
+                 if !uTunPresent {
+                     debugLog("[minimuxer] minimuxer not ready: no utun interface found")
+diff --git a/Sources/Services/DeviceConnectionManager.swift b/Sources/Services/DeviceConnectionManager.swift
+index dfcbfd5..c4cf1ef 100644
+--- a/Sources/Services/DeviceConnectionManager.swift
++++ b/Sources/Services/DeviceConnectionManager.swift
+@@ -33,6 +33,11 @@ actor DeviceConnectionManager {
+     var remoteServerIp: String?
+     var isRemoteServerIpReachable = false
+ 
++    // 免回环直连（zh40）：直连优先、10.7.0.1 回环兜底
++    private(set) var directActive = false
++    private var directUpstreamPorts: (lockdown: UInt16, remotePairing: UInt16)?
++    private var lastDirectSignature: String?
++
+     private let lock = NSLock()
+     private nonisolated(unsafe) var cachedDeviceProbeTimeout: Int
+ 
+@@ -64,6 +69,10 @@ actor DeviceConnectionManager {
+     }
+ 
+     private func tcpProbe(_ ip: String?) async -> Bool {
++        // 直连激活时 gateway 端口是本地代理端口，探回环 peer 无意义且
++        // resolveServicePort 可能改掉代理端口映射；直连可用性由
++        // tryActivateDirect 的 ldprobe 拨号单独验证。
++        if directActive { return true }
+         guard let ip, !ip.isEmpty else {
+             debugLog("[minimuxer] [iface] tcpProbe skipped — IP is nil or empty")
+             return false
+@@ -123,12 +132,16 @@ actor DeviceConnectionManager {
+                 overridePeerIp = (rawOverrideIp?.isEmpty ?? true) ? nil : rawOverrideIp
+                 isOverridePeerIpReachable = await tcpProbe(overridePeerIp)
+             
++                let directSignature = directSignatureNow()
++                let isDirectSignatureUnchanged = lastDirectSignature == directSignature
++                lastDirectSignature = directSignature
+                 let isOverrideIpUnchanged = lastOverrideIp == overridePeerIp
+                 let isDerivedIpUnchanged = lastDerivedPeer == derivedPeerIp && lastDerivedPeerMask == derivedPeerSubnetMask
+                 let isReportedIpUnchanged = lastReportedPeer == reportedPeerIp
+                 if lastConnectionMode == connectionMode &&
+                     lastInterfacesCache == interfacesCache &&
+                     isOverrideIpUnchanged && isDerivedIpUnchanged && isReportedIpUnchanged &&
++                    isDirectSignatureUnchanged &&
+                     lastIsDerivedPeerIpReachable == isDerivedPeerIpReachable &&
+                     lastIsOverridePeerIpReachable == isOverridePeerIpReachable
+                 {
+@@ -197,6 +210,71 @@ actor DeviceConnectionManager {
+         }
+     }
+ 
++    // MARK: - 免回环直连（zh40）
++
++    /// 直连判定签名：开关 + 候选接口 + 配对类型。变化时 refresh 不早退，
++    /// 让 NetworkObserverService 重新评估直连/回落。
++    private func directSignatureNow() -> String {
++        let enabled = connectionConfigCache?.getDirectLocalEnabled() ?? true
++        let candidates = DirectLocalDialer.candidates()
++            .map { "\($0.name)=\($0.ipv4)" }.joined(separator: ",")
++        return "\(enabled)|\(gateway.pairingFileType)|\(candidates)"
++    }
++
++    /// 尝试激活直连：开关开 + localVPN 模式 + 有候选接口 + ldprobe 拨号
++    /// 探通当前服务端口 -> 启动本地代理，gateway 端口指向代理端口，
++    /// endpoint 由调用方设为 127.0.0.1。任一不满足返回 false 回落回环。
++    /// libimobiledevice 后端 + lockdown 配对时 usbmuxd NetworkAddress
++    /// 无端口字段、固定连 62078，随机代理端口接不住，该组合不走直连。
++    func tryActivateDirect() -> Bool {
++        guard getPreferredConnectionMode() == .localVPN,
++              connectionConfigCache?.getDirectLocalEnabled() ?? true
++        else { return false }
++        if gateway.requiresUsbmuxd && gateway.pairingFileType == .lockdown {
++            debugLog("[minimuxer] [direct] skipped: usbmuxd backend + lockdown pairing")
++            return false
++        }
++        guard !DirectLocalDialer.candidates().isEmpty else {
++            debugLog("[minimuxer] [direct] no candidate interface (cellular without hotspot?)")
++            return false
++        }
++        let upstream = directUpstreamPorts ?? (
++            lockdown: gateway.getPort(for: .lockdown),
++            remotePairing: gateway.getPort(for: .rppairing)
++        )
++        let serviceUpstreamPort = gateway.pairingFileType == .rppairing
++            ? upstream.remotePairing : upstream.lockdown
++        guard DirectLocalDialer.probe(port: serviceUpstreamPort) else {
++            debugLog("[minimuxer] [direct] probe :\(serviceUpstreamPort) failed, falling back to loopback")
++            return false
++        }
++        guard let proxyPorts = DirectLocalTransport.shared.ensureStarted(
++            lockdownUpstreamPort: upstream.lockdown,
++            remotePairingUpstreamPort: upstream.remotePairing
++        ) else { return false }
++        directUpstreamPorts = upstream
++        gateway.setPort(proxyPorts.lockdown, for: .lockdown)
++        gateway.setPort(proxyPorts.remotePairing, for: .rppairing)
++        if !directActive {
++            verboseLog("[minimuxer] [direct] active: 127.0.0.1 lockdown->\(proxyPorts.lockdown) rp->\(proxyPorts.remotePairing)")
++        }
++        directActive = true
++        return true
++    }
++
++    /// 回落回环：恢复 gateway 上游端口。代理监听器保留（下次激活复用），
++    /// endpoint 由调用方按回环 peer 更新。
++    func deactivateDirect() {
++        guard directActive else { return }
++        directActive = false
++        if let upstream = directUpstreamPorts {
++            gateway.setPort(upstream.lockdown, for: .lockdown)
++            gateway.setPort(upstream.remotePairing, for: .rppairing)
++        }
++        directUpstreamPorts = nil
++        verboseLog("[minimuxer] [direct] deactivated, back to loopback route")
++    }
++
+     struct CandidatePeer: Equatable, Sendable {
+         let tunnel: TunnelNetInfo
+         let ip: String
+diff --git a/Sources/Services/DirectLocalProxy.swift b/Sources/Services/DirectLocalProxy.swift
+new file mode 100644
+index 0000000..a4f66f4
+--- /dev/null
++++ b/Sources/Services/DirectLocalProxy.swift
+@@ -0,0 +1,471 @@
++//
++//  DirectLocalProxy.swift
++//  Minimuxer
++//
++//  免回环直连（zh40）：不用回环 VPN、不用占 VPN 位，直接连本机
++//  lockdownd (62078) / RemotePairing (49152)。
++//
++//  原理出处：zhosix/ldprobe（AGPL-3.0，与本 fork 许可证兼容）
++//  https://github.com/zhosix/ldprobe
++//  AF_INET6 dual-stack socket + IPV6_V6ONLY=0 + IPV6_BOUND_IF=lo0，
++//  目的/源使用 IPv4-mapped IPv6 地址（::ffff:<本地接口 IPv4>），
++//  以本地接口（en0 Wi-Fi / bridge100 个人热点）地址通过 lockdownd 的
++//  peer 检查。socket 选项顺序与 LC 探针页（zh39，2026-12-25 在
++//  iOS 27.3 真机验证 62078 QueryType 握手 + 49152 TCP 连通）一致。
++//
++//  形态：本地 TCP 代理。Rust idevice FFI / libimobiledevice 只会普通
++//  TCP 连接 deviceEndpointIp:servicePort，无法控制 socket 选项，所以
++//  在 Swift 层监听 127.0.0.1 随机端口，接受普通 TCP 后用 ldprobe 式
++//  socket 拨号到本机目标服务端口，双向 splice 字节流。零 Rust 改动。
++//  直连不可用时由 DeviceConnectionManager 回落现有 10.7.0.1 回环路线。
++//
++
++import Darwin
++import Foundation
++internal import MinimuxerCommon
++
++// MARK: - 接口枚举与 ldprobe 式拨号
++
++struct DirectLocalInterface: Equatable, Sendable {
++    let name: String
++    let ipv4: String
++
++    var rank: Int {
++        if name == "en0" { return 0 }
++        if name.hasPrefix("bridge") { return 1 }
++        return 2
++    }
++}
++
++enum DirectLocalDialer {
++
++    /// 候选接口：本地可达、非回环、非 point-to-point、非蜂窝、非隧道。
++    /// en0（Wi-Fi）优先、bridge*（个人热点）次之，与 LC 探针页一致。
++    static func candidates() -> [DirectLocalInterface] {
++        var result: [DirectLocalInterface] = []
++        var ifap: UnsafeMutablePointer<ifaddrs>?
++        guard getifaddrs(&ifap) == 0, let first = ifap else { return result }
++        defer { freeifaddrs(ifap) }
++        var cursor: UnsafeMutablePointer<ifaddrs>? = first
++        while let pointer = cursor {
++            let entry = pointer.pointee
++            cursor = entry.ifa_next
++            guard let addr = entry.ifa_addr,
++                  Int32(addr.pointee.sa_family) == AF_INET,
++                  Int(addr.pointee.sa_len) >= MemoryLayout<sockaddr_in>.size,
++                  let sin = copySockaddr(addr, as: sockaddr_in.self)
++            else { continue }
++            var raw = sin.sin_addr
++            var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
++            guard inet_ntop(AF_INET, &raw, &text, socklen_t(text.count)) != nil else { continue }
++            let name = String(cString: entry.ifa_name)
++            let ipv4 = String(cString: text)
++            let flags = entry.ifa_flags
++            let isUp = flags & UInt32(IFF_UP) != 0
++            let isLoopback = flags & UInt32(IFF_LOOPBACK) != 0
++            let isPointToPoint = flags & UInt32(IFF_POINTOPOINT) != 0
++            let isCellular = name.hasPrefix("pdp")
++            let isTunnel = name.hasPrefix("utun") || name.hasPrefix("ipsec")
++            guard isUp, !isLoopback, !isPointToPoint, !isCellular, !isTunnel,
++                  !ipv4.hasPrefix("127."), ipv4 != "0.0.0.0"
++            else { continue }
++            let item = DirectLocalInterface(name: name, ipv4: ipv4)
++            if !result.contains(item) { result.append(item) }
++        }
++        return Array(result.sorted { ($0.rank, $0.name) < ($1.rank, $1.name) }.prefix(3))
++    }
++
++    /// 安全拷贝可能未对齐的 BSD sockaddr（同 ldprobe PoC / LC 探针页做法）。
++    private static func copySockaddr<T>(_ source: UnsafePointer<sockaddr>, as type: T.Type) -> T? {
++        let saLen = Int(source.pointee.sa_len)
++        guard saLen > 0 else { return nil }
++        let value = UnsafeMutablePointer<T>.allocate(capacity: 1)
++        defer { value.deallocate() }
++        memset(value, 0, MemoryLayout<T>.size)
++        memcpy(value, source, min(saLen, MemoryLayout<T>.size))
++        return value.pointee
++    }
++
++    /// 拨号到本机目标端口。成功返回已连接 fd（阻塞模式，SO_NOSIGPIPE 已设），
++    /// 失败返回 -1。逐候选接口试变体 A（目的=::ffff:接口IP，不绑源），
++    /// 不通再试变体 B（绑源，目的=::ffff:0.0.0.0）；两变体均经真机验证，
++    /// A 的目的地址明确、更接近普通 TCP 语义，故优先。
++    static func dial(port: UInt16, timeoutMs: Int32 = 1500) -> Int32 {
++        for candidate in candidates() {
++            for bindSource in [false, true] {
++                let fd = dialOnce(port: port, candidate: candidate,
++                                  bindSource: bindSource, timeoutMs: timeoutMs)
++                if fd >= 0 {
++                    verboseLog("[minimuxer] [direct] dial \(candidate.name) \(candidate.ipv4):\(port) variant=\(bindSource ? "B" : "A") ok")
++                    return fd
++                }
++            }
++        }
++        return -1
++    }
++
++    /// 直连可用性探测：62078 发 QueryType 并校验响应含 lockdown 标识
++    /// （防假 accept）；其他端口（如 49152）只验 TCP 连通——该端口等
++    /// 客户端先发 RemotePairing 握手，探针不伪造协议。
++    static func probe(port: UInt16, timeoutMs: Int32 = 1200) -> Bool {
++        let fd = dial(port: port, timeoutMs: timeoutMs)
++        guard fd >= 0 else { return false }
++        defer { close(fd) }
++        guard port == MinimuxerConstants.lockdowndPort else { return true }
++        return queryTypeHandshake(fd: fd, timeoutMs: timeoutMs)
++    }
++
++    private static func dialOnce(
++        port: UInt16, candidate: DirectLocalInterface, bindSource: Bool, timeoutMs: Int32
++    ) -> Int32 {
++        let fd = socket(AF_INET6, SOCK_STREAM, 0)
++        guard fd >= 0 else { return -1 }
++        var noSigPipe: Int32 = 1
++        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
++                   socklen_t(MemoryLayout<Int32>.size))
++        var v6only: Int32 = 0
++        setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6only,
++                   socklen_t(MemoryLayout<Int32>.size))
++        var lo0Index = if_nametoindex("lo0")
++        if lo0Index != 0 {
++            setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &lo0Index,
++                       socklen_t(MemoryLayout<UInt32>.size))
++        }
++
++        if bindSource {
++            var source = sockaddr_in6()
++            source.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
++            source.sin6_family = sa_family_t(AF_INET6)
++            guard "::ffff:\(candidate.ipv4)".withCString({
++                inet_pton(AF_INET6, $0, &source.sin6_addr)
++            }) == 1 else { close(fd); return -1 }
++            let rc = withUnsafePointer(to: &source) { pointer in
++                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                    bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
++                }
++            }
++            guard rc == 0 else { close(fd); return -1 }
++        }
++
++        let flags = fcntl(fd, F_GETFL, 0)
++        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
++
++        let destinationIPv4 = bindSource ? "0.0.0.0" : candidate.ipv4
++        var address = sockaddr_in6()
++        address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
++        address.sin6_family = sa_family_t(AF_INET6)
++        address.sin6_port = port.bigEndian
++        guard "::ffff:\(destinationIPv4)".withCString({
++            inet_pton(AF_INET6, $0, &address.sin6_addr)
++        }) == 1 else { close(fd); return -1 }
++        let connectResult = withUnsafePointer(to: &address) { pointer in
++            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
++            }
++        }
++        if connectResult != 0 {
++            let err = errno
++            guard err == EINPROGRESS || err == EWOULDBLOCK else { close(fd); return -1 }
++            var descriptor = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
++            let polled = poll(&descriptor, 1, timeoutMs)
++            guard polled > 0 else { close(fd); return -1 }
++            var socketError: Int32 = 0
++            var length = socklen_t(MemoryLayout<Int32>.size)
++            _ = getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &length)
++            guard socketError == 0 else { close(fd); return -1 }
++        }
++
++        // 回到阻塞模式交给 splice；TCP_NODELAY 降小包延迟（握手多轮往返）。
++        _ = fcntl(fd, F_SETFL, flags)
++        var noDelay: Int32 = 1
++        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &noDelay,
++                   socklen_t(MemoryLayout<Int32>.size))
++        return fd
++    }
++
++    /// lockdownd QueryType 帧：4 字节大端长度 + XML plist（同 ldprobe PoC）。
++    private static func queryTypeHandshake(fd: Int32, timeoutMs: Int32) -> Bool {
++        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
++            + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
++            + "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
++            + "<plist version=\"1.0\"><dict><key>Request</key>"
++            + "<string>QueryType</string></dict></plist>"
++        let body = Data(xml.utf8)
++        var length = UInt32(body.count).bigEndian
++        var frame = Data(bytes: &length, count: 4)
++        frame.append(body)
++
++        var sent = 0
++        let sendOK = frame.withUnsafeBytes { raw -> Bool in
++            guard let base = raw.baseAddress else { return false }
++            while sent < frame.count {
++                let written = Darwin.send(fd, base.advanced(by: sent), frame.count - sent, 0)
++                if written > 0 { sent += written; continue }
++                if errno == EINTR { continue }
++                return false
++            }
++            return true
++        }
++        guard sendOK else { return false }
++
++        let deadline = ProcessInfo.processInfo.systemUptime + Double(timeoutMs) / 1000.0
++        var collected = Data()
++        var chunk = [UInt8](repeating: 0, count: 2048)
++        while ProcessInfo.processInfo.systemUptime < deadline {
++            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
++            let remainingMs = Int32(max(1, Int((deadline - ProcessInfo.processInfo.systemUptime) * 1000)))
++            let polled = poll(&descriptor, 1, remainingMs)
++            if polled == 0 { return false }
++            if polled < 0 {
++                if errno == EINTR { continue }
++                return false
++            }
++            let count = recv(fd, &chunk, chunk.count, 0)
++            if count > 0 {
++                collected.append(contentsOf: chunk[0..<count])
++                if collected.count >= 4 {
++                    let bodyLength = collected.withUnsafeBytes { raw -> Int in
++                        Int(UInt32(bigEndian: raw.loadUnaligned(as: UInt32.self)))
++                    }
++                    if collected.count >= 4 + max(0, bodyLength) {
++                        let text = String(data: collected.dropFirst(4), encoding: .utf8) ?? ""
++                        return text.contains("com.apple.mobile.lockdown")
++                    }
++                }
++            } else if count == 0 {
++                return false
++            } else {
++                if errno == EINTR { continue }
++                return false
++            }
++        }
++        return false
++    }
++}
++
++// MARK: - 本地 TCP 代理（127.0.0.1 随机端口 -> ldprobe 直连拨号）
++
++/// 单个目标端口的代理监听器。多并发连接、半关闭、背压：
++/// 每连接一条 splice 线程，poll 双向转发，阻塞 send 天然背压，
++/// 一侧 EOF 只 shutdown 对侧写端，另一侧读完才全关。
++final class DirectLocalProxyListener: @unchecked Sendable {
++    let targetPort: UInt16
++    private(set) var listenPort: UInt16 = 0
++    private var listenFd: Int32 = -1
++    private let lock = NSLock()
++    private var activeConnections = 0
++    private let maxConnections = 64
++
++    init(targetPort: UInt16) {
++        self.targetPort = targetPort
++    }
++
++    var isListening: Bool { listenFd >= 0 && listenPort != 0 }
++
++    @discardableResult
++    func start() -> Bool {
++        if isListening { return true }
++        let fd = socket(AF_INET, SOCK_STREAM, 0)
++        guard fd >= 0 else { return false }
++        var reuse: Int32 = 1
++        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse,
++                   socklen_t(MemoryLayout<Int32>.size))
++        var address = sockaddr_in()
++        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
++        address.sin_family = sa_family_t(AF_INET)
++        address.sin_port = 0 // 随机端口
++        address.sin_addr.s_addr = inet_addr("127.0.0.1")
++        let bindResult = withUnsafePointer(to: &address) { pointer in
++            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
++            }
++        }
++        guard bindResult == 0, listen(fd, 32) == 0 else { close(fd); return false }
++        var bound = sockaddr_in()
++        var boundLength = socklen_t(MemoryLayout<sockaddr_in>.size)
++        let nameResult = withUnsafeMutablePointer(to: &bound) { pointer in
++            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
++                getsockname(fd, $0, &boundLength)
++            }
++        }
++        guard nameResult == 0 else { close(fd); return false }
++        listenFd = fd
++        listenPort = UInt16(bigEndian: bound.sin_port)
++        verboseLog("[minimuxer] [direct] proxy 127.0.0.1:\(listenPort) -> device:\(targetPort)")
++        let thread = Thread { [weak self] in self?.acceptLoop() }
++        thread.name = "direct-local-proxy-\(targetPort)"
++        thread.stackSize = 512 * 1024
++        thread.start()
++        return true
++    }
++
++    func stop() {
++        let fd = listenFd
++        listenFd = -1
++        listenPort = 0
++        if fd >= 0 {
++            shutdown(fd, SHUT_RDWR)
++            close(fd)
++        }
++    }
++
++    private func acceptLoop() {
++        while true {
++            let fd = listenFd
++            guard fd >= 0 else { return }
++            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
++            let polled = poll(&descriptor, 1, 1000)
++            if polled < 0 {
++                if errno == EINTR { continue }
++                return
++            }
++            if polled == 0 { continue }
++            let client = accept(fd, nil, nil)
++            if client < 0 {
++                if errno == EINTR || errno == EAGAIN { continue }
++                if listenFd < 0 { return }
++                continue
++            }
++            var noSigPipe: Int32 = 1
++            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
++                       socklen_t(MemoryLayout<Int32>.size))
++            var noDelay: Int32 = 1
++            setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &noDelay,
++                       socklen_t(MemoryLayout<Int32>.size))
++            lock.lock()
++            let overLimit = activeConnections >= maxConnections
++            if !overLimit { activeConnections += 1 }
++            lock.unlock()
++            if overLimit {
++                debugLog("[minimuxer] [direct] proxy :\(targetPort) connection limit reached, dropping")
++                close(client)
++                continue
++            }
++            let target = targetPort
++            let thread = Thread { [weak self] in
++                defer {
++                    self?.lock.lock()
++                    self?.activeConnections -= 1
++                    self?.lock.unlock()
++                }
++                let upstream = DirectLocalDialer.dial(port: target)
++                guard upstream >= 0 else {
++                    debugLog("[minimuxer] [direct] proxy :\(target) upstream dial failed")
++                    close(client)
++                    return
++                }
++                Self.splice(client: client, upstream: upstream)
++                close(client)
++                close(upstream)
++            }
++            thread.name = "direct-local-splice-\(targetPort)"
++            thread.stackSize = 512 * 1024
++            thread.start()
++        }
++    }
++
++    /// 双向转发。任一方向 EOF/错误 -> shutdown 对侧写端（半关闭），
++    /// 两方向都结束才返回由调用方 close。阻塞 send 实现背压，
++    /// AFC 大文件不会把内存撑爆（单连接缓冲上限 64KB）。
++    private static func splice(client: Int32, upstream: Int32) {
++        var clientOpen = true
++        var upstreamOpen = true
++        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
++        while clientOpen || upstreamOpen {
++            var descriptors = [
++                pollfd(fd: clientOpen ? client : -1, events: Int16(POLLIN), revents: 0),
++                pollfd(fd: upstreamOpen ? upstream : -1, events: Int16(POLLIN), revents: 0),
++            ]
++            let polled = poll(&descriptors, 2, -1)
++            if polled < 0 {
++                if errno == EINTR { continue }
++                return
++            }
++            for index in 0..<2 {
++                let revents = descriptors[index].revents
++                guard revents != 0 else { continue }
++                let source = index == 0 ? client : upstream
++                let sink = index == 0 ? upstream : client
++                if revents & Int16(POLLIN) != 0 {
++                    let count = recv(source, &buffer, buffer.count, 0)
++                    if count > 0 {
++                        if !sendAll(sink, buffer: buffer, count: count) {
++                            shutdown(sink, SHUT_WR)
++                            if index == 0 { upstreamOpen = false } else { clientOpen = false }
++                        }
++                        continue
++                    }
++                    if count < 0 && (errno == EINTR || errno == EAGAIN) { continue }
++                    // EOF 或读错误：半关闭对侧写端，本方向结束
++                    shutdown(sink, SHUT_WR)
++                    if index == 0 { clientOpen = false } else { upstreamOpen = false }
++                } else if revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 {
++                    shutdown(sink, SHUT_WR)
++                    if index == 0 { clientOpen = false } else { upstreamOpen = false }
++                }
++            }
++        }
++    }
++
++    private static func sendAll(_ fd: Int32, buffer: [UInt8], count: Int) -> Bool {
++        var offset = 0
++        while offset < count {
++            let written = buffer.withUnsafeBytes { raw -> Int in
++                guard let base = raw.baseAddress else { return -1 }
++                return Darwin.send(fd, base.advanced(by: offset), count - offset, 0)
++            }
++            if written > 0 { offset += written; continue }
++            if written < 0 && errno == EINTR { continue }
++            return false
++        }
++        return true
++    }
++}
++
++// MARK: - 直连传输管理（双端口代理 + 状态）
++
++/// 管理 62078/49152 两个代理监听器。upstream 端口可变（RemotePairing
++/// 端口可能被自动发现改掉），变化时重建对应监听器。
++final class DirectLocalTransport: @unchecked Sendable {
++    static let shared = DirectLocalTransport()
++
++    private let lock = NSLock()
++    private var lockdownListener: DirectLocalProxyListener?
++    private var remotePairingListener: DirectLocalProxyListener?
++
++    private init() {}
++
++    /// 确保双代理在听，返回 (lockdown 代理端口, RemotePairing 代理端口)。
++    /// 任一启动失败返回 nil，调用方回落回环路线。
++    func ensureStarted(
++        lockdownUpstreamPort: UInt16,
++        remotePairingUpstreamPort: UInt16
++    ) -> (lockdown: UInt16, remotePairing: UInt16)? {
++        lock.lock()
++        defer { lock.unlock() }
++        if lockdownListener?.targetPort != lockdownUpstreamPort {
++            lockdownListener?.stop()
++            lockdownListener = DirectLocalProxyListener(targetPort: lockdownUpstreamPort)
++        }
++        if remotePairingListener?.targetPort != remotePairingUpstreamPort {
++            remotePairingListener?.stop()
++            remotePairingListener = DirectLocalProxyListener(targetPort: remotePairingUpstreamPort)
++        }
++        guard let lockdown = lockdownListener, let remotePairing = remotePairingListener,
++              lockdown.start(), remotePairing.start()
++        else {
++            debugLog("[minimuxer] [direct] proxy listeners failed to start")
++            return nil
++        }
++        return (lockdown.listenPort, remotePairing.listenPort)
++    }
++
++    func stop() {
++        lock.lock()
++        defer { lock.unlock() }
++        lockdownListener?.stop()
++        remotePairingListener?.stop()
++        lockdownListener = nil
++        remotePairingListener = nil
++    }
++}
+diff --git a/Sources/Services/NetworkObserverService.swift b/Sources/Services/NetworkObserverService.swift
+index f84590e..36bcbd7 100644
+--- a/Sources/Services/NetworkObserverService.swift
++++ b/Sources/Services/NetworkObserverService.swift
+@@ -98,6 +98,16 @@ final internal class NetworkObserverService: NetworkObserverAPI, @unchecked Send
+         }
+         
+         let connectionMode = await manager.getPreferredConnectionMode()
++
++        // 免回环直连优先（zh40）：探通则 endpoint=127.0.0.1 走本地代理，
++        // 不通/无候选接口则回落下面原有回环/远程路线，行为不变。
++        if await manager.tryActivateDirect() {
++            await self.endpoint.update("127.0.0.1")
++            self.proxyServer.notifyDeviceAttached(tunnelPeerIp: "127.0.0.1")
++            return
++        }
++        await manager.deactivateDirect()
++
+         switch connectionMode {
+             case .notConfigured:
+                 debugLog("[minimuxer] [net] connection mode not configured. skipping endpoint update...")

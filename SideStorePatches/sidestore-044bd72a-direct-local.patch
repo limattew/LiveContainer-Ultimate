@@ -1,0 +1,84 @@
+diff --git a/SideStore/Core/DeviceApi/MinimuxerWrapper.swift b/SideStore/Core/DeviceApi/MinimuxerWrapper.swift
+index 9dfb2c5..84076f5 100644
+--- a/SideStore/Core/DeviceApi/MinimuxerWrapper.swift
++++ b/SideStore/Core/DeviceApi/MinimuxerWrapper.swift
+@@ -173,6 +173,7 @@ func bindConnectionConfig() async {
+         getOverrideTunnelPeerIp: { config.overrideTunnelPeerIp },
+         setOverrideTunnelPeerReachable: { value in Task { @MainActor in config.overrideTunnelPeerReachable = value } },
+         getConnectionMode: { config.useLocalVPN ? .localVPN : .remoteServer },
++        getDirectLocalEnabled: { config.directLocalEnabled },
+         resolveServicePort: { failed in
+             guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled else {
+                 return failed
+diff --git a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfig.swift b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfig.swift
+index 22f8d09..1516378 100644
+--- a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfig.swift
++++ b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfig.swift
+@@ -38,6 +38,12 @@ final class ConnectionConfig: ObservableObject {
+         didSet { Self.useLocalVPNStorage = useLocalVPN }
+     }
+ 
++    /// 免回环直连（zh40，实验）：默认开。直连探通走本地代理，
++    /// 不通自动回落 10.7.0.1 回环；关掉则完全走原有路线。
++    @Published var directLocalEnabled: Bool = directLocalEnabledStorage {
++        didSet { Self.directLocalEnabledStorage = directLocalEnabled }
++    }
++
+     @Published var wireguardServerHost: String = wireguardServerHostStorage {
+         didSet { Self.wireguardServerHostStorage = wireguardServerHost }
+     }
+@@ -61,6 +67,16 @@ final class ConnectionConfig: ObservableObject {
+         set { UserDefaults.standard.useLocalVPN = newValue }
+     }
+ 
++    private static var directLocalEnabledStorage: Bool {
++        get {
++            // 未设置过时默认开
++            UserDefaults.standard.object(forKey: "DirectLocalEnabled") == nil
++                ? true
++                : UserDefaults.standard.bool(forKey: "DirectLocalEnabled")
++        }
++        set { UserDefaults.standard.set(newValue, forKey: "DirectLocalEnabled") }
++    }
++
+     private static var wireguardServerHostStorage: String {
+         get { UserDefaults.standard.wireGuardServerHost ?? defaultWireGuardServerHost }
+         set { UserDefaults.standard.wireGuardServerHost = newValue }
+diff --git a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
+index 9bd19b2..75d884e 100644
+--- a/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
++++ b/SideStore/Views/Settings/Advanced/Connection/ConnectionConfigView.swift
+@@ -58,6 +58,7 @@ struct ConnectionConfigView: View {
+     @Environment(\.presentationMode) var presentationMode
+     @ObservedObject private var config = ConnectionConfig.shared
+     @State private var draftUseLocalVPN: Bool = ConnectionConfig.shared.useLocalVPN
++    @State private var draftDirectLocalEnabled: Bool = ConnectionConfig.shared.directLocalEnabled
+     @State private var draftOverrideTunnelPeerIp: String = ConnectionConfig.shared.overrideTunnelPeerIp
+     @State private var draftRemoteServerIp: String = ConnectionConfig.shared.remoteServerIp
+     @State private var draftRemotePairingPortOverride: String = ""
+@@ -74,6 +75,9 @@ struct ConnectionConfigView: View {
+             List {
+                 Section {
+                     Toggle("Use Local VPN", isOn: $draftUseLocalVPN)
++                    Toggle("免回环直连（实验）", isOn: $draftDirectLocalEnabled)
++                } footer: {
++                    Text("免回环直连：连 Wi-Fi 或开个人热点时不用开回环/VPN 直接签名续签；不通自动回落 10.7.0.1 回环。纯蜂窝不开热点时不可用。")
+                 }
+ 
+                 if draftUseLocalVPN {
+@@ -188,6 +192,7 @@ struct ConnectionConfigView: View {
+             .disabled(showConfirmDialog)
+             .onAppear {
+                 draftUseLocalVPN = config.useLocalVPN
++                draftDirectLocalEnabled = config.directLocalEnabled
+                 draftOverrideTunnelPeerIp = config.overrideTunnelPeerIp
+                 draftRemoteServerIp = config.remoteServerIp
+                 let portOverride = UserDefaults.standard.remotePairingPortOverride
+@@ -327,6 +332,7 @@ struct ConnectionConfigView: View {
+             return
+         }
+         config.useLocalVPN = draftUseLocalVPN
++        config.directLocalEnabled = draftDirectLocalEnabled
+         config.overrideTunnelPeerIp = draftOverrideTunnelPeerIp
+         config.remoteServerIp = draftRemoteServerIp
+         config.wireguardServerHost = draftWireGuardServerHost.trimmingCharacters(in: .whitespaces)

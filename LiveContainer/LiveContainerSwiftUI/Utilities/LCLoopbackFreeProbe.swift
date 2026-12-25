@@ -148,6 +148,12 @@ enum LCLoopbackFreeProbeService {
             interfaces: interfaces, candidates: candidates, attempts: attempts)
     }
 
+    /// 续签门禁快速判定（zh40）：62078 QueryType 握手通即直连可用。
+    /// 同步拨号，调用方放后台队列。
+    static func directAvailable() -> Bool {
+        run().lockdownOK
+    }
+
     private static func rank(_ item: LCLoopbackFreeInterface) -> Int {
         if item.name == "en0" { return 0 }
         if item.name.hasPrefix("bridge") { return 1 }

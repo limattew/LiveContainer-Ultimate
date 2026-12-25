@@ -48,6 +48,10 @@ echo "==> Applying minimuxer Wi-Fi-or-utun network check patch (cellular + Shado
 git -C "$TARGET_DIR/Dependencies/minimuxer" apply --check "$SCRIPT_DIR/minimuxer-f7799c48-wifi-utun.patch"
 git -C "$TARGET_DIR/Dependencies/minimuxer" apply "$SCRIPT_DIR/minimuxer-f7799c48-wifi-utun.patch"
 
+echo "==> Applying minimuxer direct-local (loopback-free) patch"
+git -C "$TARGET_DIR/Dependencies/minimuxer" apply --check "$SCRIPT_DIR/minimuxer-f7799c48-direct-local.patch"
+git -C "$TARGET_DIR/Dependencies/minimuxer" apply "$SCRIPT_DIR/minimuxer-f7799c48-direct-local.patch"
+
 echo "==> Applying SideStore tiered portal fallback & preservation patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-memory-entitlement-fallback.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-memory-entitlement-fallback.patch"
@@ -59,6 +63,9 @@ git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-refreshall-deeplink.p
 echo "==> Applying SideStore zh-Hans SwiftUI localization helper patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-zh-hans-swiftui.patch"
+echo "==> Applying SideStore direct-local toggle patch"
+git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-direct-local.patch"
+git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-direct-local.patch"
 echo "==> Applying SideStore widget zh-Hans replacements"
 python3 - "$TARGET_DIR" <<'PYEOF'
 import sys, os

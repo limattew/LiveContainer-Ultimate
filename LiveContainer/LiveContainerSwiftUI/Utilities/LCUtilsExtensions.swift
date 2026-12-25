@@ -643,13 +643,20 @@ extension LCUtils {
     ) {
         let targetURL = autoRefreshAll ? "sidestore://refreshall" : nil
         Task {
-            let probe = await LCLocalDevVPNCoordinator.probeLoopbackAsync()
+            // zh40 免回环直连优先：直连探通或回环通，任一即可放行。
+            let directOK = await Task.detached(priority: .userInitiated) {
+                LCLoopbackFreeProbeService.directAvailable()
+            }.value
+            let probe = directOK ? nil : await LCLocalDevVPNCoordinator.probeLoopbackAsync()
             await MainActor.run {
-                if probe.isReachable {
+                if directOK {
+                    onStatusMessage?("免回环直连已通（不用开小火箭），正在 LC 内原地续签，进度在弹出的小窗口里看，完成后关掉小窗口即可。")
+                    openSideStore(delegate: delegate, urlStr: targetURL, inPlaceWindow: true)
+                } else if probe?.isReachable == true {
                     onStatusMessage?("小火箭回环 10.7.0.1 已通，正在 LC 内原地续签（不跳转 SideStore、不打开任何 VPN App），进度在弹出的小窗口里看，完成后关掉小窗口即可。")
                     openSideStore(delegate: delegate, urlStr: targetURL, inPlaceWindow: true)
                 } else {
-                    onStatusMessage?("未检测到小火箭回环 10.7.0.1。请先打开小火箭并保持连接（设置里开「包含路由 10.7.0.1/32」），再回来点续签。不会为你打开 LocalDevVPN 或其他 VPN App。")
+                    onStatusMessage?("免回环直连和回环都没通。直连需要连 Wi-Fi 或开个人热点；或打开小火箭并保持连接（设置里开「包含路由 10.7.0.1/32」），再回来点续签。不会为你打开 LocalDevVPN 或其他 VPN App。")
                 }
             }
         }

@@ -140,6 +140,14 @@ struct LCSettingsView: View {
                     } label: {
                         Label("本地回环检测与代理共存 / 流量指南", systemImage: "network.badge.shield.half.filled")
                     }
+
+                    NavigationLink {
+                        LCLazyNavigationDestination {
+                            LCLoopbackFreeProbeView()
+                        }
+                    } label: {
+                        Label("免回环直连探针（62078 / 49152）", systemImage: "antenna.radiowaves.left.and.right")
+                    }
                 } header: {
                     Text("Ultimate 性能增强")
                 }

@@ -74,6 +74,10 @@ git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-direct-local.patch"
 echo "==> Applying SideStore direct-local zh41 diagnostics patch"
 git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-044bd72a-direct-local-zh41.patch"
 git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-044bd72a-direct-local-zh41.patch"
+
+echo "==> Applying SideStore upstream cert serial fixes (SideStore/SideStore 3078460 + a6cb0e7, 2026-12-26)"
+git -C "$TARGET_DIR" apply --check "$SCRIPT_DIR/sidestore-6c257acf-cert-serial-fixes.patch"
+git -C "$TARGET_DIR" apply "$SCRIPT_DIR/sidestore-6c257acf-cert-serial-fixes.patch"
 echo "==> Applying SideStore widget zh-Hans replacements"
 python3 - "$TARGET_DIR" <<'PYEOF'
 import sys, os

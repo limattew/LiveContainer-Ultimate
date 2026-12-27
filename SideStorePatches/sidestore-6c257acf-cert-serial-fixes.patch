@@ -1,0 +1,30 @@
+diff --git a/SideStore/Core/Certificates/CertificateManager.swift b/SideStore/Core/Certificates/CertificateManager.swift
+index c4bdf6f..67bc375 100644
+--- a/SideStore/Core/Certificates/CertificateManager.swift
++++ b/SideStore/Core/Certificates/CertificateManager.swift
+@@ -301,7 +301,7 @@ public final class CertificateManager: @unchecked Sendable {
+                 }
+             }
+ 
+-            if signableCert != nil || serialNumber.isEmpty {
++            if serialNumber.isEmpty || signableCert?.serialNumber.lowercased() == serialNumber.lowercased() {
+                 debugLog("[CertificateManager] getSignableCertificate: Returning certificate (serial: '\(signableCert?.serialNumber ?? "nil")', targetSerial: '\(serialNumber)').")
+                 return signableCert
+             }
+diff --git a/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift b/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift
+index 412e4b6..f0f88a5 100644
+--- a/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift
++++ b/SideStore/Views/Settings/Advanced/Certificates/CertificatesViewModel.swift
+@@ -672,10 +672,10 @@ class CertificatesViewModel: ObservableObject {
+     }
+     
+     private func isDuplicate(cert: ALTCertificate, importedSerials: [String: (hasPrivateKey: Bool, filename: String)]) -> Bool {
+-        if importedSerials[cert.serialNumber] != nil {
++        if let imported = importedSerials[cert.serialNumber], imported.hasPrivateKey {
+             return true
+         }
+-        if self.certificates.contains(where: { $0.serialNumber == cert.serialNumber }) {
++        if self.certificates.contains(where: { $0.serialNumber == cert.serialNumber && self.hasPrivateKey(for: $0) }) {
+             return true
+         }
+         return false
